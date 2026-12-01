@@ -46,7 +46,9 @@ namespace {this.parameters.Namespace} {{
     {this.parameters.Modifier} unsafe struct {this.parameters.ClassName} : IDisposable {{
         public {this.parameters.DataType}[] data;
         public {this.parameters.DataType}* ptr;
+#if !NET5_0_OR_GREATER
         public GCHandle handle;
+#endif
         
         public {this.parameters.DataType} this[int index] {{
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -59,13 +61,25 @@ namespace {this.parameters.Namespace} {{
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public {this.parameters.ClassName}(int size) {{
+#if NET5_0_OR_GREATER
+            this.data = GC.AllocateArray<{this.parameters.DataType}>(size, pinned: true);
+            this.ptr = ({this.parameters.DataType}*)Unsafe.AsPointer(ref MemoryMarshal.GetArrayDataReference(this.data));
+#else
             this.data = new {this.parameters.DataType}[size];
             this.handle = GCHandle.Alloc(this.data, GCHandleType.Pinned);
             this.ptr = ({this.parameters.DataType}*)this.handle.AddrOfPinnedObject();
+#endif
         }}
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         public void Resize(int newSize) {{
+#if NET5_0_OR_GREATER
+            var newArray = GC.AllocateArray<{this.parameters.DataType}>(newSize, pinned: true);
+            var len = this.data.Length;
+            Array.Copy(this.data, 0, newArray, 0, newSize >= len ? len : newSize);
+            this.data = newArray;
+            this.ptr = ({this.parameters.DataType}*)Unsafe.AsPointer(ref MemoryMarshal.GetArrayDataReference(newArray));
+#else
             this.handle.Free();
             var newArray = new {this.parameters.DataType}[newSize];
             var len = this.data.Length;
@@ -73,6 +87,7 @@ namespace {this.parameters.Namespace} {{
             this.data = newArray;
             this.handle = GCHandle.Alloc(newArray, GCHandleType.Pinned);
             this.ptr = ({this.parameters.DataType}*)this.handle.AddrOfPinnedObject();
+#endif
         }}
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -82,11 +97,16 @@ namespace {this.parameters.Namespace} {{
         
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void Dispose() {{
+#if NET5_0_OR_GREATER
+            this.ptr = ({this.parameters.DataType}*)IntPtr.Zero;
+            this.data = null;
+#else
             if (this.handle.IsAllocated) {{
                 this.handle.Free();
                 this.ptr = ({this.parameters.DataType}*)IntPtr.Zero;
                 this.data = null;
             }}
+#endif
         }}
 
         // START: Enumerator

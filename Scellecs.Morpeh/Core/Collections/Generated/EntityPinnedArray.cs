@@ -16,7 +16,9 @@ namespace Scellecs.Morpeh.Collections {
     public unsafe struct EntityPinnedArray : IDisposable {
         public Entity[] data;
         public Entity* ptr;
+#if !NET5_0_OR_GREATER
         public GCHandle handle;
+#endif
         
         public Entity this[int index] {
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -29,13 +31,25 @@ namespace Scellecs.Morpeh.Collections {
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public EntityPinnedArray(int size) {
+#if NET5_0_OR_GREATER
+            this.data = GC.AllocateArray<Entity>(size, pinned: true);
+            this.ptr = (Entity*)Unsafe.AsPointer(ref MemoryMarshal.GetArrayDataReference(this.data));
+#else
             this.data = new Entity[size];
             this.handle = GCHandle.Alloc(this.data, GCHandleType.Pinned);
             this.ptr = (Entity*)this.handle.AddrOfPinnedObject();
+#endif
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         public void Resize(int newSize) {
+#if NET5_0_OR_GREATER
+            var newArray = GC.AllocateArray<Entity>(newSize, pinned: true);
+            var len = this.data.Length;
+            Array.Copy(this.data, 0, newArray, 0, newSize >= len ? len : newSize);
+            this.data = newArray;
+            this.ptr = (Entity*)Unsafe.AsPointer(ref MemoryMarshal.GetArrayDataReference(newArray));
+#else
             this.handle.Free();
             var newArray = new Entity[newSize];
             var len = this.data.Length;
@@ -43,6 +57,7 @@ namespace Scellecs.Morpeh.Collections {
             this.data = newArray;
             this.handle = GCHandle.Alloc(newArray, GCHandleType.Pinned);
             this.ptr = (Entity*)this.handle.AddrOfPinnedObject();
+#endif
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -52,11 +67,16 @@ namespace Scellecs.Morpeh.Collections {
         
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void Dispose() {
+#if NET5_0_OR_GREATER
+            this.ptr = (Entity*)IntPtr.Zero;
+            this.data = null;
+#else
             if (this.handle.IsAllocated) {
                 this.handle.Free();
                 this.ptr = (Entity*)IntPtr.Zero;
                 this.data = null;
             }
+#endif
         }
 
         // START: Enumerator
