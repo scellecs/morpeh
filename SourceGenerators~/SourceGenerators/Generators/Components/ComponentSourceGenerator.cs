@@ -15,7 +15,8 @@
         public static void Generate(SourceProductionContext spc, in ComponentToGenerate component, in PreprocessorOptionsData options) {
             try {
                 var source = Generate(component, options);
-                spc.AddSource($"{component.TypeName}.component_{Guid.NewGuid():N}.g.cs", source);
+                var hintName = HintNameHelper.Build(component.TypeNamespace, component.Hierarchy, component.TypeName, component.GenericParams, "component");
+                spc.AddSource(hintName, source);
                 
                 Logger.Log(nameof(ComponentSourceGenerator), nameof(Generate), $"Generated component: {component.TypeName}");
             } catch (Exception e) {
@@ -24,7 +25,9 @@
         }
         
         public static string Generate(in ComponentToGenerate component, in PreprocessorOptionsData options) {
-            var fullTypeName   = StringBuilderPool.Get().Append(component.TypeName).Append(component.GenericParams).ToStringAndReturn();
+            var fullTypeName = component.GenericParams.Length == 0
+                ? component.TypeName
+                : StringBuilderPool.Get().Append(component.TypeName).Append(component.GenericParams).ToStringAndReturn();
             var stashVariation = options.EnableStashSpecialization ? component.StashVariation : StashVariation.Data;
 
             var sb     = StringBuilderPool.Get();
@@ -55,10 +58,10 @@
             using (indent.Scope()) {
                 sb.AppendInlining(MethodImplOptions.AggressiveInlining, indent);
                 sb.AppendIndent(indent)
-                    .Append("public static ")
-                    .Append(MorpehComponentHelpersSemantic.GetStashSpecializationType(stashVariation, fullTypeName))
-                    .Append(" GetStash(Scellecs.Morpeh.World world) => Scellecs.Morpeh.WorldStashExtensions.")
-                    .Append(MorpehComponentHelpersSemantic.GetStashSpecializationGetStashMethod(stashVariation, fullTypeName))
+                    .Append("public static ");
+                MorpehComponentHelpersSemantic.AppendStashSpecializationType(sb, stashVariation, fullTypeName)
+                    .Append(" GetStash(Scellecs.Morpeh.World world) => Scellecs.Morpeh.WorldStashExtensions.");
+                MorpehComponentHelpersSemantic.AppendStashSpecializationGetStashMethod(sb, stashVariation, fullTypeName)
                     .Append("(world, capacity: ")
                     .Append(component.InitialCapacity)
                     .AppendLine(");");

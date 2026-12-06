@@ -1,21 +1,24 @@
 ﻿namespace SourceGenerators.Utils.Pools {
-    using System.Collections.Concurrent;
+    using System;
     using NonSemantic;
 
     public static class IndentSourcePool {
-        private const int MAX_POOL_SIZE = 32;
-        
-        private static readonly ConcurrentStack<IndentSource> pool = new();
-        
-        public static IndentSource Get() => pool.TryPop(out var indent) ? indent : new IndentSource();
+        [ThreadStatic]
+        private static IndentSource? cached;
 
-        public static void Return(IndentSource indent) {
-            if (pool.Count > MAX_POOL_SIZE) {
-                return;
+        public static IndentSource Get() {
+            var indent = cached;
+            if (indent != null) {
+                cached = null;
+                return indent;
             }
 
+            return new IndentSource();
+        }
+
+        public static void Return(IndentSource indent) {
             indent.Reset();
-            pool.Push(indent);
+            cached = indent;
         }
     }
 }

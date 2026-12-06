@@ -16,7 +16,8 @@
         public static void Generate(SourceProductionContext spc, in SystemToGenerate system, in EquatableArray<SystemUpdateMiddleware> middlewares, in PreprocessorOptionsData options) {
             try {
                 var source = Generate(system, middlewares, options);
-                spc.AddSource($"{system.TypeName}.system_{Guid.NewGuid():N}.g.cs", source);
+                var hintName = HintNameHelper.Build(system.TypeNamespace, system.Hierarchy, system.TypeName, system.GenericParams, "system");
+                spc.AddSource(hintName, source);
                 
                 Logger.Log(nameof(SystemSourceGenerator), nameof(Generate), $"Generated system: {system.TypeName}");
             } catch (Exception e) {
@@ -60,7 +61,9 @@
                     for (int i = 0, length = system.StashRequirements.Length; i < length; i++) {
                         var stash = system.StashRequirements[i];
                         var stashVariation = options.EnableStashSpecialization ? stash.StashVariation : StashVariation.Data;
-                        sb.AppendIndent(indent).Append("private readonly ").Append(MorpehComponentHelpersSemantic.GetStashSpecializationType(stashVariation, stash.MetadataClassName)).Append(' ').Append(stash.FieldName).AppendLine(";");
+                        sb.AppendIndent(indent).Append("private readonly ");
+                        MorpehComponentHelpersSemantic.AppendStashSpecializationType(sb, stashVariation, stash.MetadataClassName)
+                            .Append(' ').Append(stash.FieldName).AppendLine(";");
                     }
                 }
 

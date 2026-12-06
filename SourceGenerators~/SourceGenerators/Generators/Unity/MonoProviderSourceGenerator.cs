@@ -15,7 +15,8 @@
         public static void Generate(SourceProductionContext spc, in ProviderToGenerate provider, in PreprocessorOptionsData options) {
             try {
                 var source = Generate(provider, options);
-                spc.AddSource($"{provider.TypeName}._provider_{Guid.NewGuid():N}.g.cs", source);
+                var hintName = HintNameHelper.Build(provider.TypeNamespace, provider.Hierarchy, provider.TypeName, provider.GenericParams, "_provider");
+                spc.AddSource(hintName, source);
                 
                 Logger.Log(nameof(MonoProviderSourceGenerator), nameof(Generate), $"Generated: {provider.TypeName}");
             } catch (Exception e) {
@@ -23,7 +24,7 @@
             }
         }
         
-        public static string Generate(ProviderToGenerate provider, PreprocessorOptionsData options) {
+        public static string Generate(in ProviderToGenerate provider, in PreprocessorOptionsData options) {
             var stashVariation     = options.EnableStashSpecialization ? provider.StashVariation : StashVariation.Data;
             var specializationType = MorpehComponentHelpersSemantic.GetStashSpecializationType(stashVariation, provider.ProviderTypeFullName);
             var typeName           = provider.TypeName;
@@ -144,11 +145,13 @@
                     for (int i = 0, length = provider.StashRequirements.Length; i < length; i++) {
                         var stash = provider.StashRequirements[i];
                         
-                        var variation = options.EnableStashSpecialization ? stash.StashVariation : StashVariation.Data; 
-                        var stashSpecializationType = MorpehComponentHelpersSemantic.GetStashSpecializationType(variation, stash.MetadataClassName);
-                    
-                        sb.AppendIndent(indent).Append("private ").Append(stashSpecializationType).Append(" ").Append(INCLUDE_STASH_BACKING_FIELD_PREFIX).Append(stash.FieldName).AppendLine(";");
-                        sb.AppendIndent(indent).Append("private ").Append(stashSpecializationType).Append(" ").Append(stash.FieldName).Append(" => this.").Append(INCLUDE_STASH_BACKING_FIELD_PREFIX).Append(stash.FieldName).Append(" ??= ").Append(stash.MetadataClassName).AppendLine(".GetStash(World.Default);");
+                        var variation = options.EnableStashSpecialization ? stash.StashVariation : StashVariation.Data;
+                        sb.AppendIndent(indent).Append("private ");
+                        MorpehComponentHelpersSemantic.AppendStashSpecializationType(sb, variation, stash.MetadataClassName)
+                            .Append(' ').Append(INCLUDE_STASH_BACKING_FIELD_PREFIX).Append(stash.FieldName).AppendLine(";");
+                        sb.AppendIndent(indent).Append("private ");
+                        MorpehComponentHelpersSemantic.AppendStashSpecializationType(sb, variation, stash.MetadataClassName)
+                            .Append(' ').Append(stash.FieldName).Append(" => this.").Append(INCLUDE_STASH_BACKING_FIELD_PREFIX).Append(stash.FieldName).Append(" ??= ").Append(stash.MetadataClassName).AppendLine(".GetStash(World.Default);");
                     }
                 }
                 

@@ -1,215 +1,144 @@
 ﻿namespace SourceGenerators.Generators.Pipelines {
-    using System;
-    using System.Collections.Immutable;
-    using System.Linq;
-    using System.Threading;
     using Microsoft.CodeAnalysis;
-    using Microsoft.CodeAnalysis.CSharp.Syntax;
-    using MorpehHelpers.NonSemantic;
     using MorpehHelpers.Semantic;
-    using Options;
     using Systems;
-    using Utils.Collections;
     using Utils.Logging;
-    using Utils.NonSemantic;
     using Utils.Semantic;
 
-    [Generator]
-    public class SystemsPipeline : IIncrementalGenerator {
+    public class SystemsPipeline {
         private const string PIPELINE_NAME = nameof(SystemsPipeline);
-        
-        public void Initialize(IncrementalGeneratorInitializationContext context) {
-            var options = context.ParseOptionsProvider
-                .Select(static (parseOptions, _) => PreprocessorOptionsData.FromParseOptions(parseOptions));
 
-            var updateMiddlewares = context.SyntaxProvider.ForAttributeWithMetadataName(
-                    MorpehAttributes.SYSTEM_UPDATE_MIDDLEWARE_FULL_NAME,
-                    predicate: static (s, _) => s is TypeDeclarationSyntax,
-                    transform: static (s, ct) => ExtractSystemUpdateMiddlewares(s, ct))
-                .WithTrackingName(TrackingNames.FIRST_PASS)
-                .WithLogging(PIPELINE_NAME, "systemsUpdateMiddlewares_ExtractSystemUpdateMiddlewares")
-                .Where(static candidate => candidate is not null)
-                .Select(static (candidate, _) => candidate!.Value)
-                .WithTrackingName(TrackingNames.FIRST_PASS)
-                .WithLogging(PIPELINE_NAME, "systemsUpdateMiddlewares_RemoveNullPass")
-                .Collect()
-                .Select(static (middlewares, ct) => SortSystemUpdateMiddlewares(middlewares, ct));
-            
-            var systems = context.SyntaxProvider.ForAttributeWithMetadataName(
-                    MorpehAttributes.SYSTEM_FULL_NAME,
-                    predicate: static (s, _) => s is TypeDeclarationSyntax,
-                    transform: static (s, ct) => ExtractSystemsToGenerate(s, ct))
-                .WithTrackingName(TrackingNames.FIRST_PASS)
-                .WithLogging(PIPELINE_NAME, "systems_ExtractSystemsToGenerate")
-                .Where(static candidate => candidate is not null)
-                .Select(static (candidate, _) => candidate!.Value)
-                .WithTrackingName(TrackingNames.REMOVE_NULL_PASS)
-                .WithLogging(PIPELINE_NAME, "systems_RemoveNullPass")
-                .Combine(options)
-                .Combine(updateMiddlewares);
-            
-            var initializers = context.SyntaxProvider.ForAttributeWithMetadataName(
-                    MorpehAttributes.INITIALIZER_FULL_NAME,
-                    predicate: static (s, _) => s is TypeDeclarationSyntax,
-                    transform: static (s, ct) => ExtractInitializersToGenerate(s, ct))
-                .WithTrackingName(TrackingNames.FIRST_PASS)
-                .WithLogging(PIPELINE_NAME, "initializers_ExtractInitializersToGenerate")
-                .Where(static candidate => candidate is not null)
-                .Select(static (candidate, _) => candidate!.Value)
-                .WithTrackingName(TrackingNames.REMOVE_NULL_PASS)
-                .WithLogging(PIPELINE_NAME, "initializers_RemoveNullPass")
-                .Combine(options);
-            
-            context.RegisterSourceOutput(systems, static (spc, pair) => SystemSourceGenerator.Generate(spc, pair.Left.Left, pair.Right, pair.Left.Right));
-            context.RegisterSourceOutput(initializers, static (spc, pair) => InitializerSourceGenerator.Generate(spc, pair.Left, pair.Right));
-        }
-        
-        private static SystemToGenerate? ExtractSystemsToGenerate(GeneratorAttributeSyntaxContext ctx, CancellationToken ct) {
-            const string generatorStepName = nameof(ExtractSystemsToGenerate);
-            
-            ct.ThrowIfCancellationRequested();
+        internal static SystemToGenerate ExtractSystem(INamedTypeSymbol typeSymbol, AttributeData attribute) {
+            Logger.Log(PIPELINE_NAME, nameof(ExtractSystem), $"Transform: {typeSymbol.Name}");
 
-            try {
-                if (ctx.TargetSymbol is not INamedTypeSymbol typeSymbol) {
-                    return null;
-                }
-                
-                Logger.Log(PIPELINE_NAME, generatorStepName, $"Transform: {typeSymbol.Name}");
+            var args = attribute.ConstructorArguments;
 
-                var args = ctx.Attributes[0].ConstructorArguments;
-
-                var skipCommit = false;
-                if (args.Length >= 1 && args[0].Value is bool skipCommitValue) {
-                    skipCommit = skipCommitValue;
-                }
-
-                var alwaysEnabled = false;
-                if (args.Length >= 2 && args[1].Value is bool alwaysEnabledValue) {
-                    alwaysEnabled = alwaysEnabledValue;
-                }
-
-                var (genericParams, genericConstraints) = GenericsSemantic.GetGenericParamsAndConstraints(typeSymbol);
-
-                return new SystemToGenerate(
-                    Hierarchy: ParentType.FromTypeSymbol(typeSymbol), 
-                    TypeName: typeSymbol.Name,
-                    TypeNamespace: typeSymbol.GetNamespaceString(),
-                    GenericParams: genericParams,
-                    GenericConstraints: genericConstraints,
-                    StashRequirements: MorpehComponentHelpersSemantic.GetStashRequirements(typeSymbol),
-                    TypeKind: typeSymbol.TypeKind,
-                    Visibility: typeSymbol.DeclaredAccessibility,
-                    SkipCommit: skipCommit,
-                    AlwaysEnabled: alwaysEnabled,
-                    HasWorldProperty: HasWorldProperty(typeSymbol),
-                    HasOnAwake: HasParameterlessMethod(typeSymbol, "OnAwake"),
-                    HasDispose: HasParameterlessMethod(typeSymbol, "Dispose"));
-            } catch (Exception e) {
-                Logger.LogException(PIPELINE_NAME, generatorStepName, e);
-                return null;
+            var skipCommit = false;
+            if (args.Length >= 1 && args[0].Value is bool skipCommitValue) {
+                skipCommit = skipCommitValue;
             }
-        }
-        
-        private static EquatableArray<SystemUpdateMiddleware> SortSystemUpdateMiddlewares(ImmutableArray<SystemUpdateMiddleware> middlewares, CancellationToken ct) {
-            const string generatorStepName = nameof(SortSystemUpdateMiddlewares);
-            
-            ct.ThrowIfCancellationRequested();
 
-            try {
-                var array = new EquatableArray<SystemUpdateMiddleware>(middlewares);
-                array.Sort(static (a, b) => a.Priority.CompareTo(b.Priority));
-                return array;
-            } catch (Exception e) {
-                Logger.LogException(PIPELINE_NAME, generatorStepName, e);
-                return new EquatableArray<SystemUpdateMiddleware>(Array.Empty<SystemUpdateMiddleware>());
+            var alwaysEnabled = false;
+            if (args.Length >= 2 && args[1].Value is bool alwaysEnabledValue) {
+                alwaysEnabled = alwaysEnabledValue;
             }
+
+            var (genericParams, genericConstraints) = GenericsSemantic.GetGenericParamsAndConstraints(typeSymbol);
+            var memberFlags = InspectLifecycleMembers(typeSymbol);
+
+            return new SystemToGenerate(
+                Hierarchy: ParentType.FromTypeSymbol(typeSymbol),
+                TypeName: typeSymbol.Name,
+                TypeNamespace: typeSymbol.GetNamespaceString(),
+                GenericParams: genericParams,
+                GenericConstraints: genericConstraints,
+                StashRequirements: MorpehComponentHelpersSemantic.GetStashRequirements(typeSymbol),
+                TypeKind: typeSymbol.TypeKind,
+                Visibility: typeSymbol.DeclaredAccessibility,
+                SkipCommit: skipCommit,
+                AlwaysEnabled: alwaysEnabled,
+                HasWorldProperty: memberFlags.HasWorldProperty,
+                HasOnAwake: memberFlags.HasOnAwake,
+                HasDispose: memberFlags.HasDispose);
         }
-        
-        private static SystemUpdateMiddleware? ExtractSystemUpdateMiddlewares(GeneratorAttributeSyntaxContext ctx, CancellationToken ct) {
-            const string generatorStepName = nameof(ExtractSystemUpdateMiddlewares);
-            
-            ct.ThrowIfCancellationRequested();
 
-            try {
-                if (ctx.TargetSymbol is not INamedTypeSymbol typeSymbol) {
-                    return null;
-                }
-                
-                Logger.Log(PIPELINE_NAME, generatorStepName, $"Transform: {typeSymbol.Name}");
+        internal static SystemUpdateMiddleware ExtractSystemMiddleware(INamedTypeSymbol typeSymbol, AttributeData attribute) {
+            Logger.Log(PIPELINE_NAME, nameof(ExtractSystemMiddleware), $"Transform: {typeSymbol.Name}");
 
-                var priority = 0;
-                
-                var args = ctx.Attributes[0].ConstructorArguments;
-                if (args.Length >= 1 && args[0].Value is int priorityValue) {
-                    priority = priorityValue;
-                }
-                
-                var isDisposable = typeSymbol.AllInterfaces.Any(x => x.Name == KnownTypes.DISPOSABLE_NAME && x.ToDisplayString() == KnownTypes.DISPOSABLE_FULL_NAME);
-                
-                return new SystemUpdateMiddleware(
-                    FullTypeName: typeSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                    Priority: priority,
-                    IsDisposable: isDisposable);
-            } catch (Exception e) {
-                Logger.LogException(PIPELINE_NAME, generatorStepName, e);
-                return null;
+            var priority = 0;
+
+            var args = attribute.ConstructorArguments;
+            if (args.Length >= 1 && args[0].Value is int priorityValue) {
+                priority = priorityValue;
             }
-        }
-        
-        private static InitializerToGenerate? ExtractInitializersToGenerate(GeneratorAttributeSyntaxContext ctx, CancellationToken ct) {
-            const string generatorStepName = nameof(ExtractInitializersToGenerate);
-            
-            ct.ThrowIfCancellationRequested();
 
-            try {
-                if (ctx.TargetSymbol is not INamedTypeSymbol typeSymbol) {
-                    return null;
-                }
-                
-                Logger.Log(PIPELINE_NAME, generatorStepName, $"Transform: {typeSymbol.Name}");
+            var isDisposable = MorpehComponentHelpersSemantic.ImplementsIDisposable(typeSymbol);
 
-                var (genericParams, genericConstraints) = GenericsSemantic.GetGenericParamsAndConstraints(typeSymbol);
-
-                return new InitializerToGenerate(
-                    Hierarchy: ParentType.FromTypeSymbol(typeSymbol), 
-                    TypeName: typeSymbol.Name,
-                    TypeNamespace: typeSymbol.GetNamespaceString(),
-                    GenericParams: genericParams,
-                    GenericConstraints: genericConstraints,
-                    StashRequirements: MorpehComponentHelpersSemantic.GetStashRequirements(typeSymbol),
-                    TypeKind: typeSymbol.TypeKind,
-                    Visibility: typeSymbol.DeclaredAccessibility,
-                    HasWorldProperty: HasWorldProperty(typeSymbol),
-                    HasOnAwake: HasParameterlessMethod(typeSymbol, "OnAwake"),
-                    HasDispose: HasParameterlessMethod(typeSymbol, "Dispose"));
-            } catch (Exception e) {
-                Logger.LogException(PIPELINE_NAME, generatorStepName, e);
-                return null;
-            }
+            return new SystemUpdateMiddleware(
+                FullTypeName: typeSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                Priority: priority,
+                IsDisposable: isDisposable);
         }
 
-        private static bool HasWorldProperty(INamedTypeSymbol typeSymbol) {
-            for (var current = typeSymbol; current != null && current.SpecialType != SpecialType.System_Object; current = current.BaseType) {
-                foreach (var member in current.GetMembers("World")) {
-                    if (member is IPropertySymbol) {
-                        return true;
+        internal static InitializerToGenerate ExtractInitializer(INamedTypeSymbol typeSymbol) {
+            Logger.Log(PIPELINE_NAME, nameof(ExtractInitializer), $"Transform: {typeSymbol.Name}");
+
+            var (genericParams, genericConstraints) = GenericsSemantic.GetGenericParamsAndConstraints(typeSymbol);
+            var memberFlags = InspectLifecycleMembers(typeSymbol);
+
+            return new InitializerToGenerate(
+                Hierarchy: ParentType.FromTypeSymbol(typeSymbol),
+                TypeName: typeSymbol.Name,
+                TypeNamespace: typeSymbol.GetNamespaceString(),
+                GenericParams: genericParams,
+                GenericConstraints: genericConstraints,
+                StashRequirements: MorpehComponentHelpersSemantic.GetStashRequirements(typeSymbol),
+                TypeKind: typeSymbol.TypeKind,
+                Visibility: typeSymbol.DeclaredAccessibility,
+                HasWorldProperty: memberFlags.HasWorldProperty,
+                HasOnAwake: memberFlags.HasOnAwake,
+                HasDispose: memberFlags.HasDispose);
+        }
+
+        private static LifecycleMemberFlags InspectLifecycleMembers(INamedTypeSymbol typeSymbol) {
+            var hasWorld = false;
+            var hasOnAwake = false;
+            var hasDispose = false;
+
+            for (var current = typeSymbol;
+                 current != null && current.SpecialType != SpecialType.System_Object && current.SpecialType != SpecialType.System_ValueType;
+                 current = current.BaseType) {
+                if (!hasWorld) {
+                    var worldMembers = current.GetMembers("World");
+
+                    for (int i = 0, length = worldMembers.Length; i < length; i++) {
+                        if (worldMembers[i] is IPropertySymbol) {
+                            hasWorld = true;
+                            break;
+                        }
                     }
                 }
-            }
 
-            return false;
-        }
+                if (!hasOnAwake) {
+                    var awakeMembers = current.GetMembers("OnAwake");
 
-        private static bool HasParameterlessMethod(INamedTypeSymbol typeSymbol, string name) {
-            for (var current = typeSymbol; current != null && current.SpecialType != SpecialType.System_Object; current = current.BaseType) {
-                foreach (var member in current.GetMembers(name)) {
-                    if (member is IMethodSymbol { Parameters.Length: 0 }) {
-                        return true;
+                    for (int i = 0, length = awakeMembers.Length; i < length; i++) {
+                        if (awakeMembers[i] is IMethodSymbol { Parameters.Length: 0 }) {
+                            hasOnAwake = true;
+                            break;
+                        }
                     }
+                }
+
+                if (!hasDispose) {
+                    var disposeMembers = current.GetMembers("Dispose");
+
+                    for (int i = 0, length = disposeMembers.Length; i < length; i++) {
+                        if (disposeMembers[i] is IMethodSymbol { Parameters.Length: 0 }) {
+                            hasDispose = true;
+                            break;
+                        }
+                    }
+                }
+
+                if (hasWorld && hasOnAwake && hasDispose) {
+                    break;
                 }
             }
 
-            return false;
+            return new LifecycleMemberFlags(hasWorld, hasOnAwake, hasDispose);
+        }
+
+        private readonly struct LifecycleMemberFlags {
+            public readonly bool HasWorldProperty;
+            public readonly bool HasOnAwake;
+            public readonly bool HasDispose;
+
+            public LifecycleMemberFlags(bool hasWorldProperty, bool hasOnAwake, bool hasDispose) {
+                this.HasWorldProperty = hasWorldProperty;
+                this.HasOnAwake = hasOnAwake;
+                this.HasDispose = hasDispose;
+            }
         }
     }
 }

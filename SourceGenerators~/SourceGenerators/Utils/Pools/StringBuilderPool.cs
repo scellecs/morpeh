@@ -1,21 +1,45 @@
 ﻿namespace SourceGenerators.Utils.Pools {
-    using System.Collections.Concurrent;
+    using System;
     using System.Text;
 
     public static class StringBuilderPool {
-        private const int MAX_POOL_SIZE = 32;
+        private const int INITIAL_CAPACITY = 2048;
+        private const int MAX_RETAINED_CAPACITY = 32768;
 
-        private static readonly ConcurrentStack<StringBuilder> pool = new();
+        [ThreadStatic]
+        private static StringBuilder? primary;
 
-        public static StringBuilder Get() => pool.TryPop(out var sb) ? sb : new StringBuilder();
+        [ThreadStatic]
+        private static StringBuilder? secondary;
+
+        public static StringBuilder Get() {
+            var sb = primary;
+            if (sb != null) {
+                primary = null;
+                return sb;
+            }
+
+            sb = secondary;
+            if (sb != null) {
+                secondary = null;
+                return sb;
+            }
+
+            return new StringBuilder(INITIAL_CAPACITY);
+        }
 
         public static void Return(StringBuilder sb) {
-            if (pool.Count >= MAX_POOL_SIZE) {
+            if (sb.Capacity > MAX_RETAINED_CAPACITY) {
                 return;
             }
 
             sb.Clear();
-            pool.Push(sb);
+
+            if (primary == null) {
+                primary = sb;
+            } else if (secondary == null) {
+                secondary = sb;
+            }
         }
 
         public static string ToStringAndReturn(this StringBuilder sb) {

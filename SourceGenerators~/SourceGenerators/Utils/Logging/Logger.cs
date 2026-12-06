@@ -7,6 +7,7 @@ namespace SourceGenerators.Utils.Logging {
     using Microsoft.CodeAnalysis;
 
     public static class Logger {
+#if MORPEH_SOURCEGEN_LOGGING
         private static readonly object @lock = new object();
         private static readonly string rootDir;
 
@@ -14,9 +15,11 @@ namespace SourceGenerators.Utils.Logging {
             rootDir = Path.Combine(Path.GetTempPath(), "MorpehSourceGenerators");
             Directory.CreateDirectory(rootDir);
         }
+#endif
 
         [Conditional("MORPEH_SOURCEGEN_LOGGING")]
         public static void Log(string pipelineName, string step, string message) {
+#if MORPEH_SOURCEGEN_LOGGING
             lock (@lock) {
                 var logFilePath = Path.Combine(rootDir, $"{pipelineName}.log");
                 var timeStamp   = DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ss.fff");
@@ -26,32 +29,33 @@ namespace SourceGenerators.Utils.Logging {
                 try {
                     File.AppendAllText(logFilePath, logLine + Environment.NewLine);
                 } catch (Exception) {
-                    // skip
                 }
             }
+#endif
         }
 
         [Conditional("MORPEH_SOURCEGEN_LOGGING")]
         public static void LogException(string pipelineName, string step, Exception exception) {
+#if MORPEH_SOURCEGEN_LOGGING
             lock (@lock) {
                 var logFilePath = Path.Combine(rootDir, $"{pipelineName}.log");
                 var timeStamp   = DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ss.fff");
-                var threadId = Environment.CurrentManagedThreadId;
+                var threadId    = Environment.CurrentManagedThreadId;
                 var logLine     = $"[{timeStamp}][{step}] [{threadId}] {exception.Message}{Environment.NewLine}{exception.StackTrace}";
 
                 try {
                     File.AppendAllText(logFilePath, logLine + Environment.NewLine);
                 } catch (Exception) {
-                    // skip
                 }
             }
+#endif
         }
-        
+
         public static IncrementalValuesProvider<T> WithLogging<T>(this IncrementalValuesProvider<T> provider, string pipelineName, string step) {
 #if MORPEH_SOURCEGEN_LOGGING
             return provider.Select((item, ct) => {
                 ct.ThrowIfCancellationRequested();
-                
+
                 Log(pipelineName, step, $"Item: {item}");
                 return item;
             });

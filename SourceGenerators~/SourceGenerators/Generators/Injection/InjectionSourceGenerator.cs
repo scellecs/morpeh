@@ -1,17 +1,18 @@
 ﻿namespace SourceGenerators.Generators.Injection {
     using System;
-    using System.Collections.Immutable;
     using Microsoft.CodeAnalysis;
+    using Utils.Collections;
     using Utils.Logging;
     using Utils.NonSemantic;
     using Utils.Pools;
     using Utils.Semantic;
 
     public static class InjectionSourceGenerator {
-        public static void Generate(SourceProductionContext spc, in InjectionToGenerate injection, ImmutableDictionary<string, string> genericResolvers) {
+        public static void Generate(SourceProductionContext spc, in InjectionToGenerate injection, in EquatableGenericResolverMap genericResolvers) {
             try {
                 var source = Generate(injection, genericResolvers);
-                spc.AddSource($"{injection.TypeName}.injection_{Guid.NewGuid():N}.g.cs", source);
+                var hintName = HintNameHelper.Build(injection.TypeNamespace, injection.Hierarchy, injection.TypeName, injection.GenericParams, "injection");
+                spc.AddSource(hintName, source);
 
                 Logger.Log(nameof(InjectionSourceGenerator), nameof(Generate), $"Generated injection: {injection.TypeName}");
             } catch (Exception e) {
@@ -19,7 +20,7 @@
             }
         }
         
-        public static string Generate(in InjectionToGenerate injection, ImmutableDictionary<string, string> genericResolvers) {
+        public static string Generate(in InjectionToGenerate injection, in EquatableGenericResolverMap genericResolvers) {
             var sb     = StringBuilderPool.Get();
             var indent = IndentSourcePool.Get();
             

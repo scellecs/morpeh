@@ -13,7 +13,8 @@
         public static void Generate(SourceProductionContext spc, in InitializerToGenerate initializer, in PreprocessorOptionsData options) {
             try {
                 var source = Generate(initializer, options);
-                spc.AddSource($"{initializer.TypeName}.initializer_{Guid.NewGuid():N}.g.cs", source);
+                var hintName = HintNameHelper.Build(initializer.TypeNamespace, initializer.Hierarchy, initializer.TypeName, initializer.GenericParams, "initializer");
+                spc.AddSource(hintName, source);
 
                 Logger.Log(nameof(InitializerSourceGenerator), nameof(Generate), $"Generated initializer: {initializer.TypeName}");
             } catch (Exception e) {
@@ -58,7 +59,9 @@
                     for (int i = 0, length = initializer.StashRequirements.Length; i < length; i++) {
                         var stash = initializer.StashRequirements[i];
                         var stashVariation = options.EnableStashSpecialization ? stash.StashVariation : StashVariation.Data;
-                        sb.AppendIndent(indent).Append("private readonly ").Append(MorpehComponentHelpersSemantic.GetStashSpecializationType(stashVariation, stash.MetadataClassName)).Append(' ').Append(stash.FieldName).AppendLine(";");
+                        sb.AppendIndent(indent).Append("private readonly ");
+                        MorpehComponentHelpersSemantic.AppendStashSpecializationType(sb, stashVariation, stash.MetadataClassName)
+                            .Append(' ').Append(stash.FieldName).AppendLine(";");
                     }
                 }
 

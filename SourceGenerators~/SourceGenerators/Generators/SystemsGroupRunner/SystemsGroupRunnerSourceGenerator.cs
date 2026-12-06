@@ -12,7 +12,8 @@
         public static void Generate(SourceProductionContext spc, in RunnerToGenerate runner, in PreprocessorOptionsData options) {
             try {
                 var source = Generate(runner, options);
-                spc.AddSource($"{runner.TypeName}.runner_{Guid.NewGuid():N}.g.cs", source);
+                var hintName = HintNameHelper.Build(runner.TypeNamespace, runner.Hierarchy, runner.TypeName, null, "runner");
+                spc.AddSource(hintName, source);
                 
                 Logger.Log(nameof(SystemsGroupRunnerSourceGenerator), nameof(Generate), $"Generated systems group: {runner.TypeName}");
             } catch (Exception e) {

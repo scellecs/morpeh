@@ -16,7 +16,8 @@
         public static void Generate(SourceProductionContext spc, in SystemsGroupToGenerate systemsGroup, in EquatableArray<SystemsGroupUpdateMiddleware> middlewares, in PreprocessorOptionsData options) {
             try {
                 var source = Generate(systemsGroup, middlewares, options);
-                spc.AddSource($"{systemsGroup.TypeName}.systemsgroup_{Guid.NewGuid():N}.g.cs", source);
+                var hintName = HintNameHelper.Build(systemsGroup.TypeNamespace, systemsGroup.Hierarchy, systemsGroup.TypeName, null, "systemsgroup");
+                spc.AddSource(hintName, source);
 
                 Logger.Log(nameof(SystemsGroupSourceGenerator), nameof(Generate), $"Generated systems group: {systemsGroup.TypeName}");
             } catch (Exception e) {
@@ -177,13 +178,13 @@
                             var field = fields[i];
                             
                             if (field.FieldKind is SystemsGroupFieldKind.System or SystemsGroupFieldKind.Initializer) {
-                                sb.AppendIndent(indent).AppendLine($"{field.Name}.CallDispose();");
+                                sb.AppendIndent(indent).Append(field.Name).AppendLine(".CallDispose();");
                             } else if (field.FieldKind is SystemsGroupFieldKind.Disposable) {
                                 sb.AppendIfDefine(MorpehDefines.MORPEH_DEBUG);
                                 sb.AppendIndent(indent).AppendLine("try {");
                                 sb.AppendEndIfDefine();
                                 using (indent.Scope()) {
-                                    sb.AppendIndent(indent).AppendLine($"{field.Name}.Dispose();");
+                                    sb.AppendIndent(indent).Append(field.Name).AppendLine(".Dispose();");
                                 }
 
                                 sb.AppendIfDefine(MorpehDefines.MORPEH_DEBUG);
