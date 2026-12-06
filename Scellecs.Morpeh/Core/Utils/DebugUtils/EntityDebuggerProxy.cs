@@ -18,21 +18,37 @@ namespace Scellecs.Morpeh {
             if (world != null && !world.IsDisposed(this.entity)) {
                 var entityData = world.entities[this.entity.Id];
                 var archetype = entityData.currentArchetype;
-                var addedComponents = entityData.addedComponents;
-                var removedComponents = entityData.removedComponents;
-                var removedComponentsCount = entityData.removedComponentsCount;
-                Span<int> typeIds = stackalloc int[entityData.addedComponentsCount + (archetype != null ? archetype.components.length : 0)];
+                var dirtySlot = entityData.dirtySlot;
+                var addedCount = 0;
+                var removedCount = 0;
+                int[] addedComponents = null;
+                int addedOffset = 0;
+                int[] removedComponents = null;
+                int removedOffset = 0;
+                if (dirtySlot > 0) {
+                    var slot = dirtySlot - 1;
+                    var buf = world.dirtyBuffer;
+                    addedCount = buf.addedCounts[slot];
+                    removedCount = buf.removedCounts[slot];
+                    if (addedCount > 0) {
+                        addedComponents = buf.GetAddedBuffer(slot, addedCount, out addedOffset);
+                    }
+                    if (removedCount > 0) {
+                        removedComponents = buf.GetRemovedBuffer(slot, removedCount, out removedOffset);
+                    }
+                }
+                Span<int> typeIds = stackalloc int[addedCount + (archetype != null ? archetype.components.length : 0)];
                 var counter = 0;
-                for (int i = 0; i < entityData.addedComponentsCount; i++) {
-                    typeIds[counter++] = addedComponents[i];
+                for (int i = 0; i < addedCount; i++) {
+                    typeIds[counter++] = addedComponents[addedOffset + i];
                 }
 
                 if (archetype != null) {
                     var componentIds = archetype.components;
                     foreach (var typeId in componentIds) {
                         var isRemoved = false;
-                        for (int i = 0; i < removedComponentsCount; i++) {
-                            if (removedComponents[i] == typeId) {
+                        for (int i = 0; i < removedCount; i++) {
+                            if (removedComponents[removedOffset + i] == typeId) {
                                 isRemoved = true;
                                 break;
                             }

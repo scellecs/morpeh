@@ -100,7 +100,7 @@ namespace Scellecs.Morpeh.WorldBrowser.Filter {
                     var rangeStart = this.archetypesRanges[i];
                     var rangeEnd = (i == this.archetypesRanges.Count - 1) ? this.count : this.archetypesRanges[i + 1];
                     var length = rangeEnd - rangeStart;
-                    Array.Copy(archetype.entities.data, 0, array, currentIndex, length);
+                    archetype.entities.CopyTo(array, currentIndex, length);
                     currentIndex += length;
                 }
             }

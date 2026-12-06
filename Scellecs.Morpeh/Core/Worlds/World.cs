@@ -44,7 +44,10 @@ namespace Scellecs.Morpeh {
         internal int filterCount;
 
         [NotNull, PublicAPI]
-        public FilterBuilder Filter => FilterBuilder.Create(this);
+        public FilterBuilder Filter {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            get => FilterBuilder.Create(this);
+        }
         
         [PublicAPI]
         public bool IsDisposed;
@@ -53,6 +56,9 @@ namespace Scellecs.Morpeh {
         public Unity.Jobs.JobHandle JobHandle;
 #endif
         internal LongHashMap<LongHashMap<Filter>> filtersLookup;
+        internal FilterLookupMap filterLookupFlat;
+        internal FilterBuilder.Context[] filterBuilderPool;
+        internal int filterBuilderPoolLength;
 
         internal IntStack freeFilterIDs;
 
@@ -74,6 +80,7 @@ namespace Scellecs.Morpeh {
 
         internal IntSparseSet dirtyEntities;
         internal IntSparseSet disposedEntities;
+        internal DirtyComponentBuffer dirtyBuffer;
 
         [ShowInInspector]
         internal IntStack freeEntityIDs;
@@ -99,6 +106,9 @@ namespace Scellecs.Morpeh {
 
         [ShowInInspector]
         internal int generation;
+
+        internal uint worldTag;
+        internal uint entityIdLimit;
         
         [ShowInInspector]
         internal int threadIdLock;
@@ -131,6 +141,10 @@ namespace Scellecs.Morpeh {
             this.threadIdLock = System.Threading.Thread.CurrentThread.ManagedThreadId;
 
             this.filtersLookup = new LongHashMap<LongHashMap<Filter>>();
+            this.filterLookupFlat = new FilterLookupMap(16);
+            this.filterBuilderPool = new FilterBuilder.Context[2];
+            this.filterBuilderPool[0] = FilterBuilder.Context.CreateDefault();
+            this.filterBuilderPoolLength = 1;
             this.freeFilterIDs = new IntStack();
         }
 
@@ -146,12 +160,17 @@ namespace Scellecs.Morpeh {
             this.entitiesCapacity = -1;
 
             this.entitiesGens     = null;
+            this.entityIdLimit    = 0;
+            this.dirtyBuffer      = null;
 
             this.freeEntityIDs.Clear();
             this.freeEntityIDs = null;
             
             this.filterCount = 0;            
             this.filtersLookup = null;
+            this.filterLookupFlat = null;
+            this.filterBuilderPool = null;
+            this.filterBuilderPoolLength = 0;
             this.freeFilterIDs.Clear();
 
             foreach (var stash in this.stashes) {
@@ -193,6 +212,11 @@ namespace Scellecs.Morpeh {
             this.IsDisposed = true;
 
             this.ApplyRemoveWorld();
+#if !NET5_0_OR_GREATER
+            if (worldsCount == 0) {
+                UnmanagedAllocator.Trim();
+            }
+#endif
         }
 
         internal static void DisposeAllWorlds() {

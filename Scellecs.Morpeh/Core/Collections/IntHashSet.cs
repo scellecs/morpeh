@@ -52,6 +52,7 @@ namespace Scellecs.Morpeh.Collections {
             public int index;
             public int current;
 
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
             public bool MoveNext() {
                 var len = this.set.lastIndex;
                 while (this.index < len) {

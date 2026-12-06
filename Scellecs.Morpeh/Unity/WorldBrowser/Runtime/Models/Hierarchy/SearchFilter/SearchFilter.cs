@@ -81,12 +81,12 @@ namespace Scellecs.Morpeh.WorldBrowser.Filter {
                     var entitesData = state.world.entities;
                     if (id > 0 && id < entitesData.Length) { 
                         var data = entitesData[id];
-                        if (data.indexInCurrentArchetype == -1) {
+                        if (data.currentArchetype == null || data.indexInCurrentArchetype == -1) {
                             continue;
                         }
 
                         var archetype = data.currentArchetype;
-                        var entity = archetype.entities.data[data.indexInCurrentArchetype];
+                        var entity = archetype.entities[data.indexInCurrentArchetype];
                         this.searchResult.Add(entity);
                     }
                 }

@@ -35,20 +35,20 @@ namespace Scellecs.Morpeh {
 
             world.identifier        = id;
             world.generation        = World.worldsGens[id];
+            world.worldTag          = (uint)(((id & 0xFF) << 8) | (world.generation & 0xFF));
             world.freeEntityIDs     = new IntStack();
             world.stashes           = new IStash[WorldConstants.DEFAULT_STASHES_CAPACITY];
 
             world.entitiesCount    = 0;
             world.entitiesLength   = 0;
             world.entitiesCapacity = WorldConstants.DEFAULT_ENTITIES_CAPACITY;
+            world.entityIdLimit    = (uint)(world.entitiesCapacity - 1);
             
             world.entities = new EntityData[world.entitiesCapacity];
-            for (var i = 0; i < world.entitiesCapacity; i++) {
-                world.entities[i].Initialize();
-            }
             world.entitiesGens = new ushort[world.entitiesCapacity];
             world.dirtyEntities    = new IntSparseSet(world.entitiesCapacity);
             world.disposedEntities = new IntSparseSet(world.entitiesCapacity);
+            world.dirtyBuffer      = new DirtyComponentBuffer(32);
 
             world.archetypes      = new ArchetypeStore();
             world.archetypesCount = 0;
@@ -165,40 +165,53 @@ namespace Scellecs.Morpeh {
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal static void CompleteDisposals(this World world) {
             var sparseSet = world.disposedEntities;
-            
+            var dense = sparseSet.dense;
+            var entities = world.entities;
+
             for (var i = sparseSet.count - 1; i >= 0; i--) {
-                var entityId = sparseSet.dense[i];
-                world.CompleteEntityDisposal(entityId, ref world.entities[entityId]);
-                
-                sparseSet.sparse[entityId] = 0;
+                var entityId = dense[i];
+                world.CompleteEntityDisposal(entityId, ref entities[entityId]);
             }
-            
+
             sparseSet.count = 0;
         }
-        
+
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal static void ApplyTransientChanges(this World world) {
             var sparseSet = world.dirtyEntities;
-            
+            var dense = sparseSet.dense;
+            var entities = world.entities;
+            var dirtyBuffer = world.dirtyBuffer;
+            var addedCounts = dirtyBuffer.addedCounts;
+            var removedCounts = dirtyBuffer.removedCounts;
+
+            ArchetypeHash lastNextHash = default;
+            Archetype lastNextArchetype = null;
+
             for (var i = sparseSet.count - 1; i >= 0; i--) {
-                var entityId = sparseSet.dense[i];
-                ref var entityData = ref world.entities[entityId];
-                
-                var currentComponentsCount = entityData.currentArchetype?.components?.length ?? 0;
-                var nextComponentsCount = currentComponentsCount + entityData.addedComponentsCount - entityData.removedComponentsCount;
-                
+                var entityId = dense[i];
+                ref var entityData = ref entities[entityId];
+
+                var slot = entityData.dirtySlot - 1;
+                var addedCount = addedCounts[slot];
+                var removedCount = removedCounts[slot];
+                var currentArchetype = entityData.currentArchetype;
+                var currentComponentsCount = currentArchetype != null ? currentArchetype.components.length : 0;
+                var nextComponentsCount = currentComponentsCount + addedCount - removedCount;
+
                 if (nextComponentsCount == 0) {
                     world.CompleteEntityDisposal(entityId, ref entityData);
                     world.IncrementGeneration(entityId);
                     --world.entitiesCount;
-                } else if (entityData.addedComponentsCount + entityData.removedComponentsCount > 0) {
-                    world.ApplyTransientChanges(entityId, ref entityData);
+                } else if (addedCount + removedCount > 0) {
+                    world.ApplyTransientChanges(entityId, ref entityData, slot, addedCount, removedCount, ref lastNextHash, ref lastNextArchetype);
+                } else {
+                    entityData.dirtySlot = 0;
                 }
-                
-                sparseSet.sparse[entityId] = 0;
             }
 
             sparseSet.count = 0;
+            dirtyBuffer.Reset();
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -225,6 +238,7 @@ namespace Scellecs.Morpeh {
                 
                 archetype.ClearFilters();
                 archetype.components.Clear();
+                archetype.componentIdsLength = 0;
                 
                 world.archetypes.Remove(archetype);
                 world.archetypesCount--;
@@ -240,93 +254,82 @@ namespace Scellecs.Morpeh {
         internal static void TransientChangeAddComponent(this World world, int entityId, ref TypeInfo typeInfo) {
             ref var entityData = ref world.entities[entityId];
             entityData.nextArchetypeHash = entityData.nextArchetypeHash.Combine(typeInfo.hash);
-            
-            for (var i = entityData.removedComponentsCount - 1; i >= 0; i--) {
-                if (entityData.removedComponents[i] != typeInfo.id) {
-                    continue;
+
+            var dirtyBuffer = world.dirtyBuffer;
+            var dirtySlot = entityData.dirtySlot;
+            int slot;
+            if (dirtySlot == 0) {
+                slot = dirtyBuffer.AllocateSlot();
+                entityData.dirtySlot = slot + 1;
+                world.dirtyEntities.AddUnchecked(entityId);
+            } else {
+                slot = dirtySlot - 1;
+                if (dirtyBuffer.TryCancelRemoved(slot, typeInfo.id)) {
+                    return;
                 }
-                
-                entityData.removedComponents[i] = entityData.removedComponents[--entityData.removedComponentsCount];
-                return;
-            }
-            
-            if (entityData.addedComponentsCount == entityData.addedComponents.Length) {
-                ExpandAddedComponents(ref entityData);
             }
 
-            if (entityData.addedComponentsCount + entityData.removedComponentsCount == 0) {
-                world.dirtyEntities.Add(entityId);
-            }
-            
-            entityData.addedComponents[entityData.addedComponentsCount++] = typeInfo.id;
-            
+            dirtyBuffer.AddComponent(slot, typeInfo.id);
+
             MLogger.LogTrace($"[AddComponent] To: {entityData.nextArchetypeHash}");
         }
-        
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        internal static void ExpandAddedComponents(ref EntityData entityData) {
-            ArrayHelpers.Grow(ref entityData.addedComponents, entityData.addedComponentsCount << 1);
-        }
-        
+
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal static void TransientChangeRemoveComponent(this World world, int entityId, ref TypeInfo typeInfo) {
             ref var entityData = ref world.entities[entityId];
             entityData.nextArchetypeHash = entityData.nextArchetypeHash.Combine(typeInfo.hash);
-            
-            for (var i = entityData.addedComponentsCount - 1; i >= 0; i--) {
-                if (entityData.addedComponents[i] != typeInfo.id) {
-                    continue;
+
+            var dirtyBuffer = world.dirtyBuffer;
+            var dirtySlot = entityData.dirtySlot;
+            int slot;
+            if (dirtySlot == 0) {
+                slot = dirtyBuffer.AllocateSlot();
+                entityData.dirtySlot = slot + 1;
+                world.dirtyEntities.AddUnchecked(entityId);
+            } else {
+                slot = dirtySlot - 1;
+                if (dirtyBuffer.TryCancelAdded(slot, typeInfo.id)) {
+                    return;
                 }
-                
-                entityData.addedComponents[i] = entityData.addedComponents[--entityData.addedComponentsCount];
-                return;
             }
-            
-            if (entityData.removedComponentsCount == entityData.removedComponents.Length) {
-                ExpandRemovedComponents(ref entityData);
-            }
-            
-            if (entityData.addedComponentsCount + entityData.removedComponentsCount == 0) {
-                world.dirtyEntities.Add(entityId);
-            }
-            
-            entityData.removedComponents[entityData.removedComponentsCount++] = typeInfo.id;
-            
+
+            dirtyBuffer.RemoveComponent(slot, typeInfo.id);
+
             MLogger.LogTrace($"[RemoveComponent] To: {entityData.nextArchetypeHash}");
-        }
-        
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        internal static void ExpandRemovedComponents(ref EntityData entityData) {
-            ArrayHelpers.Grow(ref entityData.removedComponents, entityData.removedComponentsCount << 1);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal static void ApplyTransientChanges(this World world, int entityId, ref EntityData entityData) {
-            // Add to new archetype
-            if (!world.archetypes.TryGet(entityData.nextArchetypeHash, out var nextArchetype)) {
-                nextArchetype = world.CreateMigratedArchetype(ref entityData);
+        internal static unsafe void ApplyTransientChanges(this World world, int entityId, ref EntityData entityData, int dirtySlot, int addedCount, int removedCount, ref ArchetypeHash lastNextHash, ref Archetype lastNextArchetype) {
+            Archetype nextArchetype;
+            var nextHash = entityData.nextArchetypeHash;
+            if (lastNextArchetype != null && nextHash == lastNextHash) {
+                nextArchetype = lastNextArchetype;
+            } else {
+                if (!world.archetypes.TryGet(nextHash, out nextArchetype)) {
+                    nextArchetype = world.CreateMigratedArchetype(ref entityData, dirtySlot, addedCount, removedCount);
+                }
+                lastNextHash = nextHash;
+                lastNextArchetype = nextArchetype;
             }
-            
+
             var indexInNextArchetype = nextArchetype.AddEntity(world.GetEntityAtIndex(entityId));
-            
-            // Remove from previous archetype
-            if (entityData.currentArchetype != null) {
+
+            var currentArchetype = entityData.currentArchetype;
+            if (currentArchetype != null) {
                 var index = entityData.indexInCurrentArchetype;
-                entityData.currentArchetype.RemoveEntityAtIndex(index);
-                
-                var entityIndex = entityData.currentArchetype.entities[index].Id;
-                world.entities[entityIndex].indexInCurrentArchetype = index;
-                
-                world.TryScheduleArchetypeForRemoval(entityData.currentArchetype);
+                var lastIndex = --currentArchetype.length;
+                if (index < lastIndex) {
+                    var moved = currentArchetype.entities.ptr[lastIndex];
+                    currentArchetype.entities.ptr[index] = moved;
+                    world.entities[moved.Id].indexInCurrentArchetype = index;
+                } else if (lastIndex == 0) {
+                    world.TryScheduleArchetypeForRemoval(currentArchetype);
+                }
             }
-            
-            // Finalize migration
+
             entityData.currentArchetype = nextArchetype;
             entityData.indexInCurrentArchetype = indexInNextArchetype;
-            
-            entityData.addedComponentsCount = 0;
-            entityData.removedComponentsCount = 0;
-            
+            entityData.dirtySlot = 0;
             entityData.nextArchetypeHash = nextArchetype.hash;
         }
 
@@ -349,16 +352,18 @@ namespace Scellecs.Morpeh {
             ArrayHelpers.Grow(ref world.emptyArchetypes, world.emptyArchetypesCount << 1);
         }
         
-        internal static Archetype CreateMigratedArchetype(this World world, ref EntityData entityData) {
+        internal static Archetype CreateMigratedArchetype(this World world, ref EntityData entityData, int dirtySlot, int addedCount, int removedCount) {
             var nextArchetype = world.archetypePool.Rent(entityData.nextArchetypeHash);
-            
-            if (entityData.currentArchetype != null) {
-                // These checks can happen before setting components to new archetype
-                // because we only check for added/removed components
+            var dirtyBuffer = world.dirtyBuffer;
+            int addedOffset = 0;
+            int removedOffset = 0;
+            int[] addedArr = addedCount > 0 ? dirtyBuffer.GetAddedBuffer(dirtySlot, addedCount, out addedOffset) : null;
+            int[] removedArr = removedCount > 0 ? dirtyBuffer.GetRemovedBuffer(dirtySlot, removedCount, out removedOffset) : null;
 
+            if (entityData.currentArchetype != null) {
                 var filtersMap = entityData.currentArchetype.filtersMap;
-                var filters= entityData.currentArchetype.filters;
-            
+                var filters = entityData.currentArchetype.filters;
+
                 for (int slotIndex = 0, lastIndex = filtersMap.lastIndex; slotIndex < lastIndex; slotIndex++) {
                     if (filtersMap.slots[slotIndex] - 1 < 0) {
                         continue;
@@ -367,18 +372,20 @@ namespace Scellecs.Morpeh {
                     var filter = filters[slotIndex];
 
                     var match = true;
-                    
-                    for (var i = entityData.addedComponentsCount - 1; i >= 0; i--) {
-                        if (filter.excludedTypeIdsLookup.IsSet(entityData.addedComponents[i])) {
+
+                    for (var i = addedCount - 1; i >= 0; i--) {
+                        if (filter.excludedTypeIdsLookup.IsSet(addedArr[addedOffset + i])) {
                             match = false;
                             break;
                         }
                     }
-                    
-                    for (var i = entityData.removedComponentsCount - 1; i >= 0; i--) {
-                        if (filter.includedTypeIdsLookup.IsSet(entityData.removedComponents[i])) {
-                            match = false;
-                            break;
+
+                    if (match) {
+                        for (var i = removedCount - 1; i >= 0; i--) {
+                            if (filter.includedTypeIdsLookup.IsSet(removedArr[removedOffset + i])) {
+                                match = false;
+                                break;
+                            }
                         }
                     }
 
@@ -389,42 +396,41 @@ namespace Scellecs.Morpeh {
                     filter.AddArchetype(nextArchetype);
                     nextArchetype.AddFilter(filter);
                 }
-                
+
                 entityData.currentArchetype.components.CopyTo(nextArchetype.components);
             }
-            
-            for (var i = entityData.addedComponentsCount - 1; i >= 0; i--) {
-                nextArchetype.components.Add(entityData.addedComponents[i]);
-            }
-            
-            for (var i = entityData.removedComponentsCount - 1; i >= 0; i--) {
-                nextArchetype.components.Remove(entityData.removedComponents[i]);
-            }
-            
-            // These checks must happen after setting components to new archetype
-            // because we have to perform full check for filters
 
-            for (var i = entityData.addedComponentsCount - 1; i >= 0; i--) {
-                var filters = world.componentsFiltersWith.GetFilters(entityData.addedComponents[i]);
+            for (var i = addedCount - 1; i >= 0; i--) {
+                nextArchetype.components.Add(addedArr[addedOffset + i]);
+            }
+
+            for (var i = removedCount - 1; i >= 0; i--) {
+                nextArchetype.components.Remove(removedArr[removedOffset + i]);
+            }
+
+            nextArchetype.SyncComponentIds();
+
+            for (var i = addedCount - 1; i >= 0; i--) {
+                var filters = world.componentsFiltersWith.GetFilters(addedArr[addedOffset + i]);
                 if (filters == null) {
                     continue;
                 }
-                
+
                 ScanFilters(nextArchetype, filters);
             }
-            
-            for (var i = entityData.removedComponentsCount - 1; i >= 0; i--) {
-                var filters = world.componentsFiltersWithout.GetFilters(entityData.removedComponents[i]);
+
+            for (var i = removedCount - 1; i >= 0; i--) {
+                var filters = world.componentsFiltersWithout.GetFilters(removedArr[removedOffset + i]);
                 if (filters == null) {
                     continue;
                 }
-                
+
                 ScanFilters(nextArchetype, filters);
             }
-            
+
             world.archetypes.Add(nextArchetype);
             world.archetypesCount++;
-            
+
             return nextArchetype;
         }
 
@@ -443,25 +449,25 @@ namespace Scellecs.Morpeh {
         }
         
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal static void CompleteEntityDisposal(this World world, int entityId, ref EntityData entityData) {
-            if (entityData.currentArchetype != null) {
+        internal static unsafe void CompleteEntityDisposal(this World world, int entityId, ref EntityData entityData) {
+            var currentArchetype = entityData.currentArchetype;
+            if (currentArchetype != null) {
                 var index = entityData.indexInCurrentArchetype;
-                entityData.currentArchetype.RemoveEntityAtIndex(index);
-                
-                var entityIndex = entityData.currentArchetype.entities[index].Id;
-                world.entities[entityIndex].indexInCurrentArchetype = index;
-                
-                world.TryScheduleArchetypeForRemoval(entityData.currentArchetype);
+                var lastIndex = --currentArchetype.length;
+                if (index < lastIndex) {
+                    var moved = currentArchetype.entities.ptr[lastIndex];
+                    currentArchetype.entities.ptr[index] = moved;
+                    world.entities[moved.Id].indexInCurrentArchetype = index;
+                } else if (lastIndex == 0) {
+                    world.TryScheduleArchetypeForRemoval(currentArchetype);
+                }
             }
 
             entityData.currentArchetype = null;
             entityData.indexInCurrentArchetype = -1;
-            
-            entityData.addedComponentsCount = 0;
-            entityData.removedComponentsCount = 0;
-            
+            entityData.dirtySlot = 0;
             entityData.nextArchetypeHash = default;
-            
+
             world.freeEntityIDs.Push(entityId);
         }
 

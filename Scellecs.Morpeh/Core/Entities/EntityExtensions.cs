@@ -31,14 +31,36 @@ namespace Scellecs.Morpeh {
 #endif
             var world = from.GetWorld();
             ref var fromEntityData = ref world.entities[from.Id];
-            
-            // We have to make a full copy because Migrate would modify the original data
-            
-            Span<int> addedComponents = stackalloc int[fromEntityData.addedComponentsCount];
-            fromEntityData.addedComponents.CopyTo(addedComponents);
-            
-            Span<int> removedComponents = stackalloc int[fromEntityData.removedComponentsCount];
-            fromEntityData.removedComponents.CopyTo(removedComponents);
+
+            var dirtySlot = fromEntityData.dirtySlot;
+            var addedCount = 0;
+            var removedCount = 0;
+            int[] addedArr = null;
+            int addedOffset = 0;
+            int[] removedArr = null;
+            int removedOffset = 0;
+            if (dirtySlot > 0) {
+                var slot = dirtySlot - 1;
+                var buf = world.dirtyBuffer;
+                addedCount = buf.addedCounts[slot];
+                removedCount = buf.removedCounts[slot];
+                if (addedCount > 0) {
+                    addedArr = buf.GetAddedBuffer(slot, addedCount, out addedOffset);
+                }
+                if (removedCount > 0) {
+                    removedArr = buf.GetRemovedBuffer(slot, removedCount, out removedOffset);
+                }
+            }
+
+            Span<int> addedComponents = stackalloc int[addedCount];
+            for (var i = 0; i < addedCount; i++) {
+                addedComponents[i] = addedArr[addedOffset + i];
+            }
+
+            Span<int> removedComponents = stackalloc int[removedCount];
+            for (var i = 0; i < removedCount; i++) {
+                removedComponents[i] = removedArr[removedOffset + i];
+            }
             
             // Migrate all newly added components from transient archetype
             

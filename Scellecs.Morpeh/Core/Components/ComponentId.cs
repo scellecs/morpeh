@@ -45,6 +45,8 @@ namespace Scellecs.Morpeh {
     [Il2CppSetOption(Option.DivideByZeroChecks, false)]
     public static class ComponentId<T> where T : struct, IComponent {
         internal static TypeInfo info;
+        internal static int id;
+        internal static long hashValue;
         internal static bool initialized;
         
         static ComponentId() {
@@ -61,6 +63,8 @@ namespace Scellecs.Morpeh {
             var typeId = ComponentsCounter.Increment();
             var typeHash = Math.Abs(7_777_777_777_777_777_773L * typeId);
             
+            id = typeId;
+            hashValue = typeHash;
             info = new TypeInfo(new TypeHash(typeHash), typeId);
             
             ComponentId.Add(typeof(T), info);

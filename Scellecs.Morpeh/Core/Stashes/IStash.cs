@@ -14,6 +14,7 @@
         public void Migrate(Entity from, Entity to, bool overwrite = true);
         public bool Has(Entity entity);
         internal void Clean(Entity entity);
+        internal void UpdateEntitiesMeta(ushort[] entitiesGens, uint entityIdLimit);
         
         public IComponent GetBoxed(Entity entity);
         public IComponent GetBoxed(Entity entity, out bool exists);
