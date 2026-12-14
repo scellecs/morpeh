@@ -134,7 +134,7 @@ namespace Scellecs.Morpeh.Providers {
         protected virtual void Deinitialize() {
         }
         
-#if UNITY_6005_OR_NEWER
+#if UNITY_6000_5_OR_NEWER
         private static long GetGameObjectIdentifier(GameObject obj) {
             return (long)obj.GetEntityId().ToULong();
         }
