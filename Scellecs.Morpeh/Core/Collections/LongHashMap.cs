@@ -43,15 +43,6 @@ namespace Scellecs.Morpeh.Collections {
             this.data = new T[this.capacity];
         }
 
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public Enumerator GetEnumerator() {
-            Enumerator e;
-            e.hashMap = this;
-            e.index   = 0;
-            e.current = default;
-            return e;
-        }
-
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
         [Il2CppSetOption(Option.DivideByZeroChecks, false)]

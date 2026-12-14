@@ -64,17 +64,6 @@ namespace Scellecs.Morpeh.Collections {
             Array.Copy(other.data, 0, this.data, 0, this.length);
         }
 
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public Enumerator GetEnumerator() {
-            Enumerator e;
-            
-            e.data = this.data;
-            e.index = -1;
-            e.length = this.length;
-            
-            return e;
-        }
-
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
         [Il2CppSetOption(Option.DivideByZeroChecks, false)]

@@ -293,5 +293,15 @@ namespace Scellecs.Morpeh.Collections {
             hashMap.length    = 0;
             hashMap.freeIndex = -1;
         }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static LongHashMap<T>.Enumerator GetEnumerator<T>(this LongHashMap<T> hashMap) {
+            LongHashMap<T>.Enumerator e;
+            e.hashMap = hashMap;
+            e.index   = 0;
+            e.current = default;
+
+            return e;
+        }
     }
 }

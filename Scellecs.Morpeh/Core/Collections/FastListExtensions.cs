@@ -275,5 +275,15 @@ namespace Scellecs.Morpeh.Collections {
 
             Array.Sort(list.data, index, count, comparer ?? Comparer<T>.Default);
         }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static FastList<T>.Enumerator GetEnumerator<T>(this FastList<T> list) {
+            FastList<T>.Enumerator e;
+            e.data = list.data;
+            e.index = -1;
+            e.length = list.length;
+
+            return e;
+        }
     }
 }
