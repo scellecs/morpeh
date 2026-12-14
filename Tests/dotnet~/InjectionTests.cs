@@ -1,7 +1,10 @@
-﻿namespace Tests;
-
-using Scellecs.Morpeh;
+﻿using Scellecs.Morpeh;
 using Xunit.Abstractions;
+
+[assembly: GenericInjectionResolver(typeof(Tests.AssemblyGenericBox<>), typeof(Tests.AssemblyGenericBoxResolver))]
+[assembly: GenericInjectionResolver(typeof(Tests.OverriddenGenericBox<>), typeof(Tests.AssemblyOverriddenBoxResolver))]
+
+namespace Tests;
 
 [Collection("Sequential")]
 public class InjectionTests {
@@ -66,6 +69,15 @@ public class InjectionTests {
 
     [Fact]
     public void InjectableMiddlewareClass_InjectsIncludingChildrenFields() => this.injectionTable.New<InjectableMiddlewareClass>().Validate();
+
+    [Fact]
+    public void AssemblyGenericResolver_InjectsClosedGeneric() {
+        this.injectionTable.Register(new AssemblyGenericBoxResolver());
+        this.injectionTable.Register(new LocalOverriddenBoxResolver());
+
+        var target = this.injectionTable.New<GenericResolverConsumer>();
+        target.Validate();
+    }
 }
 
 public class BasicDisposableClass : IDisposable {
@@ -120,5 +132,42 @@ public partial class InjectableMiddlewareClass : NonInjectableMiddlewareClass {
         
         Assert.NotNull(this.disposable5);
         Assert.NotNull(this.disposable6);
+    }
+}
+
+public class AssemblyGenericBox<T> {
+    public string Source { get; init; } = string.Empty;
+}
+
+public class AssemblyGenericBoxResolver {
+    public AssemblyGenericBox<T> Resolve<T>() => new AssemblyGenericBox<T> { Source = "assembly" };
+}
+
+public class OverriddenGenericBox<T> {
+    public string Source { get; init; } = string.Empty;
+}
+
+public class AssemblyOverriddenBoxResolver {
+    public OverriddenGenericBox<T> Resolve<T>() => new OverriddenGenericBox<T> { Source = "assembly" };
+}
+
+[GenericInjectionResolver(typeof(OverriddenGenericBox<>))]
+public class LocalOverriddenBoxResolver {
+    public OverriddenGenericBox<T> Resolve<T>() => new OverriddenGenericBox<T> { Source = "local" };
+}
+
+[Injectable]
+public partial class GenericResolverConsumer {
+    [Injectable]
+    private AssemblyGenericBox<int> assemblyBox = null!;
+
+    [Injectable]
+    private OverriddenGenericBox<string> overriddenBox = null!;
+
+    public void Validate() {
+        Assert.NotNull(this.assemblyBox);
+        Assert.Equal("assembly", this.assemblyBox.Source);
+        Assert.NotNull(this.overriddenBox);
+        Assert.Equal("local", this.overriddenBox.Source);
     }
 }

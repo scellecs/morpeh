@@ -43,8 +43,15 @@ namespace SourceGenerators.Generators.Pipelines {
                 .Combine(options)
                 .Select(static (pair, ct) => GroupGenContext.Build(pair.Left, pair.Right, ct));
 
-            var genericResolvers = globalFiles
+            var localGenericResolvers = globalFiles
                 .Select(static (files, ct) => BuildGenericResolvers(files, ct));
+
+            var assemblyGenericResolvers = context.CompilationProvider
+                .Select(static (compilation, ct) => CollectAssemblyGenericResolvers(compilation, ct));
+
+            var genericResolvers = localGenericResolvers
+                .Combine(assemblyGenericResolvers)
+                .Select(static (pair, _) => EquatableGenericResolverMap.Merge(pair.Left, pair.Right));
 
             var optionsOnlyFiles = extractedFiles
                 .Where(static file => file != null && file.HasOptionsOnlyOutput)
@@ -640,6 +647,54 @@ namespace SourceGenerators.Generators.Pipelines {
             }
 
             return EquatableGenericResolverMap.FromImmutableArray(builder.MoveToImmutable());
+        }
+
+        private static EquatableGenericResolverMap CollectAssemblyGenericResolvers(Compilation compilation, CancellationToken ct) {
+            ct.ThrowIfCancellationRequested();
+
+            var attrSymbol = compilation.GetTypeByMetadataName(MorpehAttributes.GENERIC_INJECTION_RESOLVER_ATTRIBUTE_FULL_NAME);
+            if (attrSymbol == null) {
+                return EquatableGenericResolverMap.Empty;
+            }
+
+            var currentResolvers = new List<GenericResolver>();
+            CollectAssemblyResolversFromSymbol(compilation, compilation.Assembly, attrSymbol, currentResolvers, ct);
+
+            var referencedResolvers = new List<GenericResolver>();
+            var referencedAssemblies = compilation.SourceModule.ReferencedAssemblySymbols;
+
+            for (int i = 0, length = referencedAssemblies.Length; i < length; i++) {
+                ct.ThrowIfCancellationRequested();
+                CollectAssemblyResolversFromSymbol(compilation, referencedAssemblies[i], attrSymbol, referencedResolvers, ct);
+            }
+
+            var currentMap = EquatableGenericResolverMap.FromList(currentResolvers);
+            var referencedMap = EquatableGenericResolverMap.FromList(referencedResolvers);
+
+            return EquatableGenericResolverMap.Merge(currentMap, referencedMap);
+        }
+
+        private static void CollectAssemblyResolversFromSymbol(
+            Compilation compilation,
+            IAssemblySymbol assembly,
+            INamedTypeSymbol attrSymbol,
+            List<GenericResolver> results,
+            CancellationToken ct) {
+            var attributes = assembly.GetAttributes();
+
+            for (int i = 0, length = attributes.Length; i < length; i++) {
+                ct.ThrowIfCancellationRequested();
+
+                var attr = attributes[i];
+                if (!SymbolEqualityComparer.Default.Equals(attr.AttributeClass, attrSymbol)) {
+                    continue;
+                }
+
+                var resolver = InjectionPipeline.ExtractAssemblyGenericResolver(compilation, attr);
+                if (resolver.HasValue) {
+                    results.Add(resolver.Value);
+                }
+            }
         }
 
         private sealed record ExtractedMorpehFile(

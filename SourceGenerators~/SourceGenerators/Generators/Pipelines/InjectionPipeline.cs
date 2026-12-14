@@ -87,13 +87,38 @@
                 return null;
             }
 
-            if (!baseType.IsUnboundGenericType) {
+            if (!baseType.IsUnboundGenericType || baseType.TypeKind == TypeKind.Error) {
                 return null;
             }
 
             return new GenericResolver(
                 baseType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
                 typeSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
+        }
+
+        internal static GenericResolver? ExtractAssemblyGenericResolver(Compilation compilation, AttributeData attribute) {
+            var args = attribute.ConstructorArguments;
+            if (args.Length != 2) {
+                return null;
+            }
+
+            if (args[0].Value is not INamedTypeSymbol baseType || !baseType.IsUnboundGenericType || baseType.TypeKind == TypeKind.Error) {
+                return null;
+            }
+
+            if (args[1].Value is not INamedTypeSymbol resolverType || resolverType.IsUnboundGenericType || resolverType.TypeKind == TypeKind.Error) {
+                return null;
+            }
+
+            if (!compilation.IsSymbolAccessibleWithin(resolverType, compilation.Assembly)) {
+                return null;
+            }
+
+            Logger.Log(PIPELINE_NAME, nameof(ExtractAssemblyGenericResolver), $"Transform: {resolverType.Name}");
+
+            return new GenericResolver(
+                baseType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                resolverType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
         }
 
         private static EquatableArray<InjectionField> GetInjectionFields(ITypeSymbol typeSymbol) {

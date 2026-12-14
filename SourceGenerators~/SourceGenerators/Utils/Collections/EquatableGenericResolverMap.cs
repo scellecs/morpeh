@@ -1,5 +1,6 @@
 namespace SourceGenerators.Utils.Collections {
     using System;
+    using System.Collections.Generic;
     using System.Collections.Immutable;
     using Generators.Injection;
 
@@ -35,6 +36,74 @@ namespace SourceGenerators.Utils.Collections {
                     array[idx++] = resolvers[i]!.Value;
                 }
             }
+
+            return FromUnsortedArray(array);
+        }
+
+        public static EquatableGenericResolverMap FromList(List<GenericResolver> resolvers) {
+            var count = resolvers.Count;
+            if (count == 0) {
+                return Empty;
+            }
+
+            var array = new GenericResolver[count];
+            for (var i = 0; i < count; i++) {
+                array[i] = resolvers[i];
+            }
+
+            return FromUnsortedArray(array);
+        }
+
+        public static EquatableGenericResolverMap Merge(EquatableGenericResolverMap primary, EquatableGenericResolverMap fallback) {
+            if (primary.IsEmpty) {
+                return fallback;
+            }
+
+            if (fallback.IsEmpty) {
+                return primary;
+            }
+
+            var a = primary.entries!;
+            var b = fallback.entries!;
+            var lenA = a.Length;
+            var lenB = b.Length;
+
+            var merged = new GenericResolver[lenA + lenB];
+            var i = 0;
+            var j = 0;
+            var k = 0;
+
+            while (i < lenA && j < lenB) {
+                var cmp = string.CompareOrdinal(a[i].BaseTypeName, b[j].BaseTypeName);
+                if (cmp < 0) {
+                    merged[k++] = a[i++];
+                } else if (cmp > 0) {
+                    merged[k++] = b[j++];
+                } else {
+                    merged[k++] = a[i++];
+                    j++;
+                }
+            }
+
+            while (i < lenA) {
+                merged[k++] = a[i++];
+            }
+
+            while (j < lenB) {
+                merged[k++] = b[j++];
+            }
+
+            if (k != merged.Length) {
+                var trimmed = new GenericResolver[k];
+                Array.Copy(merged, trimmed, k);
+                merged = trimmed;
+            }
+
+            return new EquatableGenericResolverMap(merged);
+        }
+
+        private static EquatableGenericResolverMap FromUnsortedArray(GenericResolver[] array) {
+            var count = array.Length;
 
             Array.Sort(array, static (a, b) => {
                 var cmp = string.CompareOrdinal(a.BaseTypeName, b.BaseTypeName);
