@@ -507,14 +507,6 @@ namespace Scellecs.Morpeh {
             this.IsDisposed = true;
         }
 
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public Enumerator GetEnumerator() {
-            Enumerator e;
-            e.mapEnumerator = this.map.GetEnumerator();
-            e.data = this.data;
-            return e;
-        }
-
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
         [Il2CppSetOption(Option.DivideByZeroChecks, false)]
