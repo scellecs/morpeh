@@ -60,6 +60,35 @@
                 IsDisposable: isDisposable);
         }
 
+        internal static SystemUpdateMiddleware? ExtractAssemblySystemMiddleware(Compilation compilation, AttributeData attribute) {
+            var args = attribute.ConstructorArguments;
+            if (args.Length < 1 || args[0].Value is not INamedTypeSymbol middlewareType) {
+                return null;
+            }
+
+            if (middlewareType.IsUnboundGenericType || middlewareType.TypeKind is not (TypeKind.Class or TypeKind.Struct)) {
+                return null;
+            }
+
+            if (!compilation.IsSymbolAccessibleWithin(middlewareType, compilation.Assembly)) {
+                return null;
+            }
+
+            var priority = 0;
+            if (args.Length >= 2 && args[1].Value is int priorityValue) {
+                priority = priorityValue;
+            }
+
+            Logger.Log(PIPELINE_NAME, nameof(ExtractAssemblySystemMiddleware), $"Transform: {middlewareType.Name}");
+
+            var isDisposable = MorpehComponentHelpersSemantic.ImplementsIDisposable(middlewareType);
+
+            return new SystemUpdateMiddleware(
+                FullTypeName: middlewareType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                Priority: priority,
+                IsDisposable: isDisposable);
+        }
+
         internal static InitializerToGenerate ExtractInitializer(INamedTypeSymbol typeSymbol) {
             Logger.Log(PIPELINE_NAME, nameof(ExtractInitializer), $"Transform: {typeSymbol.Name}");
 

@@ -35,19 +35,30 @@ namespace SourceGenerators.Generators.Pipelines {
                 .Where(static file => file != null && file.HasGlobalMetadata)
                 .Collect();
 
+            var assemblyMetadata = context.CompilationProvider
+                .Select(static (compilation, ct) => CollectAssemblyMetadata(compilation, ct));
+
+            var assemblySystemMiddlewares = assemblyMetadata
+                .Select(static (meta, _) => meta.SystemMiddlewares);
+
+            var assemblyGroupMiddlewares = assemblyMetadata
+                .Select(static (meta, _) => meta.GroupMiddlewares);
+
+            var assemblyGenericResolvers = assemblyMetadata
+                .Select(static (meta, _) => meta.GenericResolvers);
+
             var systemContext = globalFiles
+                .Combine(assemblySystemMiddlewares)
                 .Combine(options)
-                .Select(static (pair, ct) => SystemGenContext.Build(pair.Left, pair.Right, ct));
+                .Select(static (pair, ct) => SystemGenContext.Build(pair.Left.Left, pair.Left.Right, pair.Right, ct));
 
             var groupContext = globalFiles
+                .Combine(assemblyGroupMiddlewares)
                 .Combine(options)
-                .Select(static (pair, ct) => GroupGenContext.Build(pair.Left, pair.Right, ct));
+                .Select(static (pair, ct) => GroupGenContext.Build(pair.Left.Left, pair.Left.Right, pair.Right, ct));
 
             var localGenericResolvers = globalFiles
                 .Select(static (files, ct) => BuildGenericResolvers(files, ct));
-
-            var assemblyGenericResolvers = context.CompilationProvider
-                .Select(static (compilation, ct) => CollectAssemblyGenericResolvers(compilation, ct));
 
             var genericResolvers = localGenericResolvers
                 .Combine(assemblyGenericResolvers)
@@ -649,36 +660,70 @@ namespace SourceGenerators.Generators.Pipelines {
             return EquatableGenericResolverMap.FromImmutableArray(builder.MoveToImmutable());
         }
 
-        private static EquatableGenericResolverMap CollectAssemblyGenericResolvers(Compilation compilation, CancellationToken ct) {
+        private static AssemblyMorpehMetadata CollectAssemblyMetadata(Compilation compilation, CancellationToken ct) {
             ct.ThrowIfCancellationRequested();
 
-            var attrSymbol = compilation.GetTypeByMetadataName(MorpehAttributes.GENERIC_INJECTION_RESOLVER_ATTRIBUTE_FULL_NAME);
-            if (attrSymbol == null) {
-                return EquatableGenericResolverMap.Empty;
+            var resolverAttrSymbol = compilation.GetTypeByMetadataName(MorpehAttributes.GENERIC_INJECTION_RESOLVER_ATTRIBUTE_FULL_NAME);
+            var sysMiddlewareAttrSymbol = compilation.GetTypeByMetadataName(MorpehAttributes.SYSTEM_UPDATE_MIDDLEWARE_FULL_NAME);
+            var grpMiddlewareAttrSymbol = compilation.GetTypeByMetadataName(MorpehAttributes.SYSTEMS_GROUP_UPDATE_MIDDLEWARE_FULL_NAME);
+
+            if (resolverAttrSymbol == null && sysMiddlewareAttrSymbol == null && grpMiddlewareAttrSymbol == null) {
+                return AssemblyMorpehMetadata.Empty;
             }
 
             var currentResolvers = new List<GenericResolver>();
-            CollectAssemblyResolversFromSymbol(compilation, compilation.Assembly, attrSymbol, currentResolvers, ct);
+            var currentSysMiddlewares = new List<SystemUpdateMiddleware>();
+            var currentGrpMiddlewares = new List<SystemsGroupUpdateMiddleware>();
+
+            CollectAssemblyMetadataFromSymbol(
+                compilation,
+                compilation.Assembly,
+                resolverAttrSymbol,
+                sysMiddlewareAttrSymbol,
+                grpMiddlewareAttrSymbol,
+                currentResolvers,
+                currentSysMiddlewares,
+                currentGrpMiddlewares,
+                ct);
 
             var referencedResolvers = new List<GenericResolver>();
+            var referencedSysMiddlewares = new List<SystemUpdateMiddleware>();
+            var referencedGrpMiddlewares = new List<SystemsGroupUpdateMiddleware>();
             var referencedAssemblies = compilation.SourceModule.ReferencedAssemblySymbols;
 
             for (int i = 0, length = referencedAssemblies.Length; i < length; i++) {
                 ct.ThrowIfCancellationRequested();
-                CollectAssemblyResolversFromSymbol(compilation, referencedAssemblies[i], attrSymbol, referencedResolvers, ct);
+                CollectAssemblyMetadataFromSymbol(
+                    compilation,
+                    referencedAssemblies[i],
+                    resolverAttrSymbol,
+                    sysMiddlewareAttrSymbol,
+                    grpMiddlewareAttrSymbol,
+                    referencedResolvers,
+                    referencedSysMiddlewares,
+                    referencedGrpMiddlewares,
+                    ct);
             }
 
-            var currentMap = EquatableGenericResolverMap.FromList(currentResolvers);
-            var referencedMap = EquatableGenericResolverMap.FromList(referencedResolvers);
+            var mergedResolvers = EquatableGenericResolverMap.Merge(
+                EquatableGenericResolverMap.FromList(currentResolvers),
+                EquatableGenericResolverMap.FromList(referencedResolvers));
 
-            return EquatableGenericResolverMap.Merge(currentMap, referencedMap);
+            var mergedSysMiddlewares = MergeSystemMiddlewares(currentSysMiddlewares, referencedSysMiddlewares);
+            var mergedGrpMiddlewares = MergeGroupMiddlewares(currentGrpMiddlewares, referencedGrpMiddlewares);
+
+            return new AssemblyMorpehMetadata(mergedResolvers, mergedSysMiddlewares, mergedGrpMiddlewares);
         }
 
-        private static void CollectAssemblyResolversFromSymbol(
+        private static void CollectAssemblyMetadataFromSymbol(
             Compilation compilation,
             IAssemblySymbol assembly,
-            INamedTypeSymbol attrSymbol,
-            List<GenericResolver> results,
+            INamedTypeSymbol? resolverAttrSymbol,
+            INamedTypeSymbol? sysMiddlewareAttrSymbol,
+            INamedTypeSymbol? grpMiddlewareAttrSymbol,
+            List<GenericResolver> resolvers,
+            List<SystemUpdateMiddleware> sysMiddlewares,
+            List<SystemsGroupUpdateMiddleware> grpMiddlewares,
             CancellationToken ct) {
             var attributes = assembly.GetAttributes();
 
@@ -686,15 +731,103 @@ namespace SourceGenerators.Generators.Pipelines {
                 ct.ThrowIfCancellationRequested();
 
                 var attr = attributes[i];
-                if (!SymbolEqualityComparer.Default.Equals(attr.AttributeClass, attrSymbol)) {
+                var attrClass = attr.AttributeClass;
+                if (attrClass == null) {
                     continue;
                 }
 
-                var resolver = InjectionPipeline.ExtractAssemblyGenericResolver(compilation, attr);
-                if (resolver.HasValue) {
-                    results.Add(resolver.Value);
+                if (resolverAttrSymbol != null && SymbolEqualityComparer.Default.Equals(attrClass, resolverAttrSymbol)) {
+                    var resolver = InjectionPipeline.ExtractAssemblyGenericResolver(compilation, attr);
+                    if (resolver.HasValue) {
+                        resolvers.Add(resolver.Value);
+                    }
+                } else if (sysMiddlewareAttrSymbol != null && SymbolEqualityComparer.Default.Equals(attrClass, sysMiddlewareAttrSymbol)) {
+                    var mw = SystemsPipeline.ExtractAssemblySystemMiddleware(compilation, attr);
+                    if (mw.HasValue) {
+                        sysMiddlewares.Add(mw.Value);
+                    }
+                } else if (grpMiddlewareAttrSymbol != null && SymbolEqualityComparer.Default.Equals(attrClass, grpMiddlewareAttrSymbol)) {
+                    var mw = GroupPipeline.ExtractAssemblyGroupMiddleware(compilation, attr);
+                    if (mw.HasValue) {
+                        grpMiddlewares.Add(mw.Value);
+                    }
                 }
             }
+        }
+
+        private static EquatableArray<SystemUpdateMiddleware> MergeSystemMiddlewares(
+            List<SystemUpdateMiddleware> primary,
+            List<SystemUpdateMiddleware> fallback) {
+            var total = primary.Count + fallback.Count;
+            if (total == 0) {
+                return default;
+            }
+
+            var deduped = new List<SystemUpdateMiddleware>(total);
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+
+            for (int i = 0, length = primary.Count; i < length; i++) {
+                var mw = primary[i];
+                if (seen.Add(mw.FullTypeName)) {
+                    deduped.Add(mw);
+                }
+            }
+
+            for (int i = 0, length = fallback.Count; i < length; i++) {
+                var mw = fallback[i];
+                if (seen.Add(mw.FullTypeName)) {
+                    deduped.Add(mw);
+                }
+            }
+
+            var raw = deduped.ToArray();
+            Array.Sort(raw, static (a, b) => {
+                var cmp = a.Priority.CompareTo(b.Priority);
+                return cmp != 0 ? cmp : string.CompareOrdinal(a.FullTypeName, b.FullTypeName);
+            });
+
+            return new EquatableArray<SystemUpdateMiddleware>(raw);
+        }
+
+        private static EquatableArray<SystemsGroupUpdateMiddleware> MergeGroupMiddlewares(
+            List<SystemsGroupUpdateMiddleware> primary,
+            List<SystemsGroupUpdateMiddleware> fallback) {
+            var total = primary.Count + fallback.Count;
+            if (total == 0) {
+                return default;
+            }
+
+            var deduped = new List<SystemsGroupUpdateMiddleware>(total);
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+
+            for (int i = 0, length = primary.Count; i < length; i++) {
+                var mw = primary[i];
+                if (seen.Add(mw.FullTypeName)) {
+                    deduped.Add(mw);
+                }
+            }
+
+            for (int i = 0, length = fallback.Count; i < length; i++) {
+                var mw = fallback[i];
+                if (seen.Add(mw.FullTypeName)) {
+                    deduped.Add(mw);
+                }
+            }
+
+            var raw = deduped.ToArray();
+            Array.Sort(raw, static (a, b) => {
+                var cmp = a.Priority.CompareTo(b.Priority);
+                return cmp != 0 ? cmp : string.CompareOrdinal(a.FullTypeName, b.FullTypeName);
+            });
+
+            return new EquatableArray<SystemsGroupUpdateMiddleware>(raw);
+        }
+
+        private readonly record struct AssemblyMorpehMetadata(
+            EquatableGenericResolverMap GenericResolvers,
+            EquatableArray<SystemUpdateMiddleware> SystemMiddlewares,
+            EquatableArray<SystemsGroupUpdateMiddleware> GroupMiddlewares) {
+            public static readonly AssemblyMorpehMetadata Empty = new AssemblyMorpehMetadata(EquatableGenericResolverMap.Empty, default, default);
         }
 
         private sealed record ExtractedMorpehFile(
@@ -735,10 +868,14 @@ namespace SourceGenerators.Generators.Pipelines {
             PreprocessorOptionsData Options,
             EquatableArray<SystemUpdateMiddleware> Middlewares) {
 
-            public static SystemGenContext Build(ImmutableArray<ExtractedMorpehFile?> files, PreprocessorOptionsData options, CancellationToken ct) {
+            public static SystemGenContext Build(
+                ImmutableArray<ExtractedMorpehFile?> files,
+                EquatableArray<SystemUpdateMiddleware> assemblyMiddlewares,
+                PreprocessorOptionsData options,
+                CancellationToken ct) {
                 ct.ThrowIfCancellationRequested();
 
-                var count = 0;
+                var localCount = 0;
 
                 for (int f = 0, fLen = files.Length; f < fLen; f++) {
                     var file = files[f];
@@ -750,17 +887,16 @@ namespace SourceGenerators.Generators.Pipelines {
 
                     for (int i = 0, length = items.Length; i < length; i++) {
                         if (items[i].SystemMiddleware.HasValue) {
-                            count++;
+                            localCount++;
                         }
                     }
                 }
 
-                if (count == 0) {
-                    return new SystemGenContext(options, default);
+                if (localCount == 0) {
+                    return new SystemGenContext(options, assemblyMiddlewares);
                 }
 
-                var raw = new SystemUpdateMiddleware[count];
-                var idx = 0;
+                var localList = new List<SystemUpdateMiddleware>(localCount);
 
                 for (int f = 0, fLen = files.Length; f < fLen; f++) {
                     var file = files[f];
@@ -773,17 +909,17 @@ namespace SourceGenerators.Generators.Pipelines {
                     for (int i = 0, length = items.Length; i < length; i++) {
                         var mw = items[i].SystemMiddleware;
                         if (mw.HasValue) {
-                            raw[idx++] = mw.Value;
+                            localList.Add(mw.Value);
                         }
                     }
                 }
 
-                Array.Sort(raw, static (a, b) => {
-                    var cmp = a.Priority.CompareTo(b.Priority);
-                    return cmp != 0 ? cmp : string.CompareOrdinal(a.FullTypeName, b.FullTypeName);
-                });
+                var assemblyList = new List<SystemUpdateMiddleware>(assemblyMiddlewares.Length);
+                for (int i = 0, length = assemblyMiddlewares.Length; i < length; i++) {
+                    assemblyList.Add(assemblyMiddlewares[i]);
+                }
 
-                return new SystemGenContext(options, new EquatableArray<SystemUpdateMiddleware>(raw));
+                return new SystemGenContext(options, MergeSystemMiddlewares(localList, assemblyList));
             }
         }
 
@@ -791,10 +927,14 @@ namespace SourceGenerators.Generators.Pipelines {
             PreprocessorOptionsData Options,
             EquatableArray<SystemsGroupUpdateMiddleware> Middlewares) {
 
-            public static GroupGenContext Build(ImmutableArray<ExtractedMorpehFile?> files, PreprocessorOptionsData options, CancellationToken ct) {
+            public static GroupGenContext Build(
+                ImmutableArray<ExtractedMorpehFile?> files,
+                EquatableArray<SystemsGroupUpdateMiddleware> assemblyMiddlewares,
+                PreprocessorOptionsData options,
+                CancellationToken ct) {
                 ct.ThrowIfCancellationRequested();
 
-                var count = 0;
+                var localCount = 0;
 
                 for (int f = 0, fLen = files.Length; f < fLen; f++) {
                     var file = files[f];
@@ -806,17 +946,16 @@ namespace SourceGenerators.Generators.Pipelines {
 
                     for (int i = 0, length = items.Length; i < length; i++) {
                         if (items[i].GroupMiddleware.HasValue) {
-                            count++;
+                            localCount++;
                         }
                     }
                 }
 
-                if (count == 0) {
-                    return new GroupGenContext(options, default);
+                if (localCount == 0) {
+                    return new GroupGenContext(options, assemblyMiddlewares);
                 }
 
-                var raw = new SystemsGroupUpdateMiddleware[count];
-                var idx = 0;
+                var localList = new List<SystemsGroupUpdateMiddleware>(localCount);
 
                 for (int f = 0, fLen = files.Length; f < fLen; f++) {
                     var file = files[f];
@@ -829,17 +968,17 @@ namespace SourceGenerators.Generators.Pipelines {
                     for (int i = 0, length = items.Length; i < length; i++) {
                         var mw = items[i].GroupMiddleware;
                         if (mw.HasValue) {
-                            raw[idx++] = mw.Value;
+                            localList.Add(mw.Value);
                         }
                     }
                 }
 
-                Array.Sort(raw, static (a, b) => {
-                    var cmp = a.Priority.CompareTo(b.Priority);
-                    return cmp != 0 ? cmp : string.CompareOrdinal(a.FullTypeName, b.FullTypeName);
-                });
+                var assemblyList = new List<SystemsGroupUpdateMiddleware>(assemblyMiddlewares.Length);
+                for (int i = 0, length = assemblyMiddlewares.Length; i < length; i++) {
+                    assemblyList.Add(assemblyMiddlewares[i]);
+                }
 
-                return new GroupGenContext(options, new EquatableArray<SystemsGroupUpdateMiddleware>(raw));
+                return new GroupGenContext(options, MergeGroupMiddlewares(localList, assemblyList));
             }
         }
     }
