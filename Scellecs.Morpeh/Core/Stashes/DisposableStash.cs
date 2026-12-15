@@ -10,42 +10,38 @@ namespace Scellecs.Morpeh {
     using System.Runtime.CompilerServices;
     using System.Runtime.InteropServices;
     using Collections;
-    using JetBrains.Annotations;
     using Unity.IL2CPP.CompilerServices;
-    using UnityEngine;
+
+    public delegate void DisposableStashDisposeAt(object data, int index);
+
+    public delegate void DisposableStashDisposeAll(object data, Stash stash);
 
     [Il2CppSetOption(Option.NullChecks, false)]
     [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
     [Il2CppSetOption(Option.DivideByZeroChecks, false)]
-    public unsafe sealed class DisposableStash<T> : IStash where T : struct, IDisposableComponent {
+    public unsafe class DisposableStash : Stash {
+        internal DisposableStashDisposeAt disposeAt;
+        internal DisposableStashDisposeAll disposeAll;
+
+        internal DisposableStash(
+            World world,
+            TypeInfo typeInfo,
+            Type type,
+            int capacity,
+            DisposableStashDisposeAt disposeAt,
+            DisposableStashDisposeAll disposeAll)
+            : base(world, typeInfo, type, capacity) {
+            this.disposeAt = disposeAt;
+            this.disposeAll = disposeAll;
+        }
+    }
+
+    [Il2CppSetOption(Option.NullChecks, false)]
+    [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
+    [Il2CppSetOption(Option.DivideByZeroChecks, false)]
+    public unsafe sealed class DisposableStash<T> : DisposableStash, IStash where T : struct, IDisposableComponent {
         public T[] data;
-        internal int** pages;
-        internal int pagesLength;
-#if !NET5_0_OR_GREATER
-        internal uint entityIdLimit;
-        internal uint worldTag;
-        internal ushort[] entitiesGens;
-#endif
-        internal World world;
-        internal IntSlotMap map;
-        private TypeInfo typeInfo;
-        private Type type;
         internal T empty;
-
-        [PublicAPI]
-        public bool IsDisposed;
-
-        [PublicAPI]
-        public Type Type {
-            [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            get => this.type;
-        }
-
-        [PublicAPI]
-        public int Length {
-            [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            get => this.map.length;
-        }
 
         public ref T Empty {
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -53,70 +49,49 @@ namespace Scellecs.Morpeh {
         }
 
         [UnityEngine.Scripting.Preserve]
-        internal DisposableStash(World world, TypeInfo typeInfo, int capacity = -1) {
-            this.world = world;
-            this.typeInfo = typeInfo;
-#if !NET5_0_OR_GREATER
-            this.entitiesGens = world.entitiesGens;
-            this.entityIdLimit = world.entityIdLimit;
-            this.worldTag = world.worldTag;
-#endif
-
-            this.map = new IntSlotMap(capacity < 0 ? StashConstants.DEFAULT_COMPONENTS_CAPACITY : capacity);
-            this.pages = this.map.pages;
-            this.pagesLength = this.map.pagesLength;
+        internal DisposableStash(
+            World world,
+            TypeInfo typeInfo,
+            int capacity = -1,
+            DisposableStashDisposeAt disposeAt = null,
+            DisposableStashDisposeAll disposeAll = null)
+            : base(world, typeInfo, typeof(T), capacity, disposeAt, disposeAll) {
             this.data = new T[this.map.capacity];
-
             this.empty = default;
+        }
 
-            this.type = typeof(T);
+        Type IStash.Type {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            get => this.type;
+        }
+
+        int IStash.Length {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            get => this.map.length;
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private bool IsEntityDisposed(Entity entity) {
-#if NET5_0_OR_GREATER
-            return this.world.IsDisposed(entity);
-#else
-            var id = entity.Id;
-            if ((uint)(id - 1) >= this.entityIdLimit) {
-                return true;
-            }
-            var gen = this.entitiesGens[id];
-            return (uint)((ulong)entity.value >> 32) != (((uint)gen << 16) | this.worldTag);
-#endif
-        }
+        bool IStash.IsEmpty() => this.IsEmpty();
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        bool IStash.IsNotEmpty() => this.IsNotEmpty();
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        bool IStash.Has(Entity entity) => this.Has(entity);
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         void IStash.UpdateEntitiesMeta(ushort[] entitiesGens, uint entityIdLimit) {
-#if !NET5_0_OR_GREATER
-            this.entitiesGens = entitiesGens;
-            this.entityIdLimit = entityIdLimit;
-#endif
+            this.UpdateEntitiesMetaCore(entitiesGens, entityIdLimit);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public ref T Add(Entity entity) {
-            this.world.ThreadSafetyCheck();
-
-            if (this.IsEntityDisposed(entity)) {
-                InvalidAddOperationException.ThrowDisposedEntity(entity, this.type);
-            }
-
-            var slotIndex = this.map.GetOrTakeSlot(entity.Id, out var exists, out var resized);
-            if (exists) {
-                InvalidAddOperationException.ThrowAlreadyExists(entity, this.type);
-            } else {
-                this.pages = this.map.pages;
-                this.pagesLength = this.map.pagesLength;
-
-                if (resized) {
-                    ArrayHelpers.GrowNonInlined(ref this.data, this.map.capacity);
+            var slotIndex = this.AddSlot(entity, out var resized);
+            if (resized) {
+                ArrayHelpers.GrowNonInlined(ref this.data, this.map.capacity);
 #if MORPEH_DEBUG
-                    this.world.newMetrics.stashResizes++;
+                this.world.newMetrics.stashResizes++;
 #endif
-                }
-
-                this.world.TransientChangeAddComponent(entity.Id, ref this.typeInfo);
             }
 
 #if NET5_0_OR_GREATER
@@ -128,17 +103,8 @@ namespace Scellecs.Morpeh {
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public ref T Add(Entity entity, out bool exist) {
-            this.world.ThreadSafetyCheck();
-
-            if (this.IsEntityDisposed(entity)) {
-                InvalidAddOperationException.ThrowDisposedEntity(entity, this.type);
-            }
-
-            var slotIndex = this.map.GetOrTakeSlot(entity.Id, out var exists, out var resized);
-            if (!exists) {
-                this.pages = this.map.pages;
-                this.pagesLength = this.map.pagesLength;
-
+            var slotIndex = this.TryAddSlot(entity, out exist, out var resized);
+            if (!exist) {
                 if (resized) {
                     ArrayHelpers.GrowNonInlined(ref this.data, this.map.capacity);
 #if MORPEH_DEBUG
@@ -146,9 +112,6 @@ namespace Scellecs.Morpeh {
 #endif
                 }
 
-                this.world.TransientChangeAddComponent(entity.Id, ref this.typeInfo);
-
-                exist = false;
 #if NET5_0_OR_GREATER
                 return ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(this.data), (nint)(uint)slotIndex);
 #else
@@ -156,86 +119,46 @@ namespace Scellecs.Morpeh {
 #endif
             }
 
-            exist = true;
             return ref this.empty;
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void Add(Entity entity, in T value) {
-            this.world.ThreadSafetyCheck();
-
-            if (this.IsEntityDisposed(entity)) {
-                InvalidAddOperationException.ThrowDisposedEntity(entity, this.type);
-            }
-
-            var slotIndex = this.map.GetOrTakeSlot(entity.Id, out var exists, out var resized);
-            if (exists) {
-                InvalidAddOperationException.ThrowAlreadyExists(entity, this.type);
-            } else {
-                this.pages = this.map.pages;
-                this.pagesLength = this.map.pagesLength;
-
-                if (resized) {
-                    ArrayHelpers.GrowNonInlined(ref this.data, this.map.capacity);
+            var slotIndex = this.AddSlot(entity, out var resized);
+            if (resized) {
+                ArrayHelpers.GrowNonInlined(ref this.data, this.map.capacity);
 #if MORPEH_DEBUG
-                    this.world.newMetrics.stashResizes++;
+                this.world.newMetrics.stashResizes++;
 #endif
-                }
+            }
 
 #if NET5_0_OR_GREATER
-                Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(this.data), (nint)(uint)slotIndex) = value;
+            Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(this.data), (nint)(uint)slotIndex) = value;
 #else
-                this.data[slotIndex] = value;
+            this.data[slotIndex] = value;
 #endif
-                this.world.TransientChangeAddComponent(entity.Id, ref this.typeInfo);
-            }
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public ref T Get(Entity entity) {
-            this.world.ThreadSafetyCheck();
-
-            if (this.IsEntityDisposed(entity)) {
-                InvalidGetOperationException.ThrowDisposedEntity(entity, this.type);
-            }
-
-            var id = entity.Id;
-            var pageIndex = (uint)id >> IntSlotMap.PAGE_SHIFT;
-            if (pageIndex < (uint)this.pagesLength) {
-                var dataIndex = this.pages[pageIndex][id & IntSlotMap.PAGE_MASK] - 1;
-                if (dataIndex >= 0) {
+            var dataIndex = this.GetDataIndex(entity);
 #if NET5_0_OR_GREATER
-                    return ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(this.data), (nint)(uint)dataIndex);
+            return ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(this.data), (nint)(uint)dataIndex);
 #else
-                    return ref this.data[dataIndex];
+            return ref this.data[dataIndex];
 #endif
-                }
-            }
-
-            InvalidGetOperationException.ThrowMissing(entity, this.type);
-            return ref this.empty;
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public ref T Get(Entity entity, out bool exist) {
-            this.world.ThreadSafetyCheck();
-
-            if (this.IsEntityDisposed(entity)) {
-                InvalidGetOperationException.ThrowDisposedEntity(entity, this.type);
-            }
-
-            var id = entity.Id;
-            var pageIndex = (uint)id >> IntSlotMap.PAGE_SHIFT;
-            if (pageIndex < (uint)this.pagesLength) {
-                var dataIndex = this.pages[pageIndex][id & IntSlotMap.PAGE_MASK] - 1;
-                if (dataIndex >= 0) {
-                    exist = true;
+            var dataIndex = this.TryGetDataIndex(entity);
+            if (dataIndex >= 0) {
+                exist = true;
 #if NET5_0_OR_GREATER
-                    return ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(this.data), (nint)(uint)dataIndex);
+                return ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(this.data), (nint)(uint)dataIndex);
 #else
-                    return ref this.data[dataIndex];
+                return ref this.data[dataIndex];
 #endif
-                }
             }
 
             exist = false;
@@ -244,25 +167,12 @@ namespace Scellecs.Morpeh {
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void Set(Entity entity) {
-            this.world.ThreadSafetyCheck();
-
-            if (this.IsEntityDisposed(entity)) {
-                InvalidSetOperationException.ThrowDisposedEntity(entity, this.type);
-            }
-
-            var slotIndex = this.map.GetOrTakeSlot(entity.Id, out var exists, out var resized);
-            if (!exists) {
-                this.pages = this.map.pages;
-                this.pagesLength = this.map.pagesLength;
-
-                if (resized) {
-                    ArrayHelpers.GrowNonInlined(ref this.data, this.map.capacity);
+            var slotIndex = this.SetSlot(entity, out var resized);
+            if (resized) {
+                ArrayHelpers.GrowNonInlined(ref this.data, this.map.capacity);
 #if MORPEH_DEBUG
-                    this.world.newMetrics.stashResizes++;
+                this.world.newMetrics.stashResizes++;
 #endif
-                }
-
-                this.world.TransientChangeAddComponent(entity.Id, ref this.typeInfo);
             }
 
 #if NET5_0_OR_GREATER
@@ -274,25 +184,12 @@ namespace Scellecs.Morpeh {
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void Set(Entity entity, in T value) {
-            this.world.ThreadSafetyCheck();
-
-            if (this.IsEntityDisposed(entity)) {
-                InvalidSetOperationException.ThrowDisposedEntity(entity, this.type);
-            }
-
-            var slotIndex = this.map.GetOrTakeSlot(entity.Id, out var exists, out var resized);
-            if (!exists) {
-                this.pages = this.map.pages;
-                this.pagesLength = this.map.pagesLength;
-
-                if (resized) {
-                    ArrayHelpers.GrowNonInlined(ref this.data, this.map.capacity);
+            var slotIndex = this.SetSlot(entity, out var resized);
+            if (resized) {
+                ArrayHelpers.GrowNonInlined(ref this.data, this.map.capacity);
 #if MORPEH_DEBUG
-                    this.world.newMetrics.stashResizes++;
+                this.world.newMetrics.stashResizes++;
 #endif
-                }
-
-                this.world.TransientChangeAddComponent(entity.Id, ref this.typeInfo);
             }
 
 #if NET5_0_OR_GREATER
@@ -302,18 +199,60 @@ namespace Scellecs.Morpeh {
 #endif
         }
 
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private void DisposeSlotFallback(int slotIndex) {
+            this.data[slotIndex].Dispose();
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private void RemoveAllFallback() {
+            var lastIndex = this.map.lastIndex;
+            if (lastIndex > 0) {
+                var slots = this.map.slots.ptr;
+                var world = this.world;
+                for (var i = 0; i < lastIndex; ++i) {
+                    var entityId = slots[i] - 1;
+                    if (entityId >= 0) {
+                        this.data[i].Dispose();
+                        world.TransientChangeRemoveComponent(entityId, ref this.typeInfo);
+                    }
+                }
+
+                Array.Clear(this.data, 0, lastIndex);
+                this.map.Clear();
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private void DisposeAllFallback() {
+            var lastIndex = this.map.lastIndex;
+            if (lastIndex > 0) {
+                var slots = this.map.slots.ptr;
+                for (var i = 0; i < lastIndex; ++i) {
+                    if (slots[i] - 1 >= 0) {
+                        this.data[i].Dispose();
+                    }
+                }
+
+                Array.Clear(this.data, 0, lastIndex);
+            }
+        }
+
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public bool Remove(Entity entity) {
-            this.world.ThreadSafetyCheck();
+            if (this.TryRemoveSlot(entity, out var slotIndex)) {
+                var disposeAt = this.disposeAt;
+                if (disposeAt != null) {
+                    disposeAt(this.data, slotIndex);
+                } else {
+                    this.DisposeSlotFallback(slotIndex);
+                }
 
-            if (this.IsEntityDisposed(entity)) {
-                InvalidRemoveOperationException.ThrowDisposedEntity(entity, this.type);
-            }
-
-            if (this.map.Remove(entity.Id, out var slotIndex)) {
-                this.world.TransientChangeRemoveComponent(entity.Id, ref this.typeInfo);
-                this.data[slotIndex].Dispose();
+#if NET5_0_OR_GREATER
+                Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(this.data), (nint)(uint)slotIndex) = default;
+#else
                 this.data[slotIndex] = default;
+#endif
                 return true;
             }
 
@@ -322,24 +261,35 @@ namespace Scellecs.Morpeh {
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void RemoveAll() {
-            this.world.ThreadSafetyCheck();
-
-            foreach (var slotIndex in this.map) {
-                this.data[slotIndex].Dispose();
-                this.data[slotIndex] = default;
-
-                var entityId = this.map.GetKeyBySlotIndex(slotIndex);
-                this.world.TransientChangeRemoveComponent(entityId, ref this.typeInfo);
+            var disposeAll = this.disposeAll;
+            if (disposeAll != null) {
+                this.world.ThreadSafetyCheck();
+                if (this.map.lastIndex > 0) {
+                    disposeAll(this.data, this);
+                    var lastIndex = this.RemoveAllSlots();
+                    Array.Clear(this.data, 0, lastIndex);
+                }
+            } else {
+                this.world.ThreadSafetyCheck();
+                this.RemoveAllFallback();
             }
-
-            this.map.Clear();
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         void IStash.Clean(Entity entity) {
             if (this.map.Remove(entity.Id, out var slotIndex)) {
-                this.data[slotIndex].Dispose();
+                var disposeAt = this.disposeAt;
+                if (disposeAt != null) {
+                    disposeAt(this.data, slotIndex);
+                } else {
+                    this.DisposeSlotFallback(slotIndex);
+                }
+
+#if NET5_0_OR_GREATER
+                Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(this.data), (nint)(uint)slotIndex) = default;
+#else
                 this.data[slotIndex] = default;
+#endif
             }
         }
 
@@ -383,56 +333,14 @@ namespace Scellecs.Morpeh {
             }
         }
 
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public bool Has(Entity entity) {
-            this.world.ThreadSafetyCheck();
-
-            if (this.IsEntityDisposed(entity)) {
-                InvalidHasOperationException.ThrowDisposedEntity(entity, this.type);
-            }
-
-            var id = entity.Id;
-            var pageIndex = (uint)id >> IntSlotMap.PAGE_SHIFT;
-            return pageIndex < (uint)this.pagesLength && this.pages[pageIndex][id & IntSlotMap.PAGE_MASK] != 0;
-        }
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public bool IsEmpty() {
-            this.world.ThreadSafetyCheck();
-
-            return this.map.length == 0;
-        }
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public bool IsNotEmpty() {
-            this.world.ThreadSafetyCheck();
-
-            return this.map.length != 0;
-        }
-
         public IComponent GetBoxed(Entity entity) {
-            this.world.ThreadSafetyCheck();
-
-            if (this.IsEntityDisposed(entity)) {
-                InvalidGetOperationException.ThrowDisposedEntity(entity, this.type);
-            }
-
-            if (this.map.TryGetIndex(entity.Id, out var dataIndex)) {
-                return this.data[dataIndex];
-            }
-
-            InvalidGetOperationException.ThrowMissing(entity, this.type);
-            return null;
+            var dataIndex = this.GetDataIndex(entity);
+            return this.data[dataIndex];
         }
 
         public IComponent GetBoxed(Entity entity, out bool exists) {
-            this.world.ThreadSafetyCheck();
-
-            if (this.IsEntityDisposed(entity)) {
-                InvalidGetOperationException.ThrowDisposedEntity(entity, this.type);
-            }
-
-            if (this.map.TryGetIndex(entity.Id, out var dataIndex)) {
+            var dataIndex = this.TryGetDataIndex(entity);
+            if (dataIndex >= 0) {
                 exists = true;
                 return this.data[dataIndex];
             }
@@ -481,26 +389,22 @@ namespace Scellecs.Morpeh {
                 DisposableStashCache<T>.Clear(this.world.identifier);
             }
 
-            foreach (var slotIndex in this.map) {
-                this.data[slotIndex].Dispose();
-                this.data[slotIndex] = default;
+            var disposeAll = this.disposeAll;
+            if (disposeAll != null) {
+                var lastIndex = this.map.lastIndex;
+                if (lastIndex > 0) {
+                    disposeAll(this.data, this);
+                    Array.Clear(this.data, 0, lastIndex);
+                }
+            } else {
+                this.DisposeAllFallback();
             }
 
-            this.world = null;
-            this.typeInfo = default;
-#if !NET5_0_OR_GREATER
-            this.entitiesGens = null;
-            this.entityIdLimit = 0;
-#endif
-
-            this.map.Dispose();
-            this.map = null;
-            this.pages = null;
-            this.pagesLength = 0;
+            this.DisposeCore();
+            this.disposeAt = null;
+            this.disposeAll = null;
             this.data = null;
             this.empty = default;
-
-            this.IsDisposed = true;
         }
 
         [Il2CppSetOption(Option.NullChecks, false)]

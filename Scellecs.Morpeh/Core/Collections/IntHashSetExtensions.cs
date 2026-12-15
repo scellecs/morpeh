@@ -8,7 +8,7 @@ namespace Scellecs.Morpeh.Collections {
     [Il2CppSetOption(Option.DivideByZeroChecks, false)]
     public static class IntHashSetExtensions {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static bool Add(this IntHashSet hashSet, in int value) {
+        public static bool Add(this IntHashSet hashSet, int value) {
             var rem = value & hashSet.capacityMinusOne;
 
             {
@@ -75,7 +75,7 @@ namespace Scellecs.Morpeh.Collections {
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static bool Remove(this IntHashSet hashSet, in int value) {
+        public static bool Remove(this IntHashSet hashSet, int value) {
             var slots = hashSet.slots;
             var buckets = hashSet.buckets;
             var rem = value & hashSet.capacityMinusOne;
@@ -140,7 +140,7 @@ namespace Scellecs.Morpeh.Collections {
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static bool Has(this IntHashSet hashSet, in int key) {
+        public static bool Has(this IntHashSet hashSet, int key) {
             var rem = key & hashSet.capacityMinusOne;
 
             int next;

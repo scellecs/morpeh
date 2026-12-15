@@ -277,6 +277,9 @@ namespace Scellecs.Morpeh.Collections {
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Span<T> AsSpan<T>(this FastList<T> list) => new Span<T>(list.data, 0, list.length);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static FastList<T>.Enumerator GetEnumerator<T>(this FastList<T> list) {
             FastList<T>.Enumerator e;
             e.data = list.data;

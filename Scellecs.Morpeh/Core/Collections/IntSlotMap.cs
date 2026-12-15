@@ -323,10 +323,13 @@
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void Clear() {
-            for (var i = 0; i < this.lastIndex; i++) {
-                var key = this.slots.ptr[i] - 1;
+            var lastIndex = this.lastIndex;
+            var slotsPtr = this.slots.ptr;
+            var pages = this.pages;
+            for (var i = 0; i < lastIndex; i++) {
+                var key = slotsPtr[i] - 1;
                 if (key >= 0) {
-                    this.pages[(uint)key >> PAGE_SHIFT][key & PAGE_MASK] = 0;
+                    pages[(uint)key >> PAGE_SHIFT][key & PAGE_MASK] = 0;
                 }
             }
 
@@ -339,7 +342,8 @@
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public Enumerator GetEnumerator() {
             Enumerator e;
-            e.map = this;
+            e.slots = this.slots.ptr;
+            e.lastIndex = this.lastIndex;
             e.index = 0;
             e.current = default;
             return e;
@@ -349,30 +353,36 @@
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
         [Il2CppSetOption(Option.DivideByZeroChecks, false)]
         public struct Enumerator {
-            public IntSlotMap map;
+            public int* slots;
+            public int lastIndex;
 
             public int index;
             public int current;
 
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             public bool MoveNext() {
-                for (; this.index < this.map.lastIndex; ++this.index) {
-                    if (this.map.slots.ptr[this.index] - 1 < 0) {
+                var slots = this.slots;
+                var lastIndex = this.lastIndex;
+                for (var idx = this.index; idx < lastIndex; ++idx) {
+                    if (slots[idx] - 1 < 0) {
                         continue;
                     }
 
-                    this.current = this.index;
-                    ++this.index;
+                    this.current = idx;
+                    this.index = idx + 1;
 
                     return true;
                 }
 
-                this.index = this.map.lastIndex + 1;
+                this.index = lastIndex + 1;
                 this.current = default;
                 return false;
             }
 
-            public int Current => this.current;
+            public int Current {
+                [MethodImpl(MethodImplOptions.AggressiveInlining)]
+                get => this.current;
+            }
         }
     }
 }

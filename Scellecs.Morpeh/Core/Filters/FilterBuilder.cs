@@ -232,17 +232,20 @@
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal Filter CompleteBuild() {
-            var includedTypeIds = new int[this.context.withCount];
-            for (var i = 0; i < this.context.withCount; i++) {
-                includedTypeIds[i] = this.context.with[i];
+            var ctx = this.context;
+            var withCount = ctx.withCount;
+            var includedTypeIds = new int[withCount];
+            if (withCount > 0) {
+                Array.Copy(ctx.with, 0, includedTypeIds, 0, withCount);
+                Array.Sort(includedTypeIds);
             }
-            Array.Sort(includedTypeIds);
 
-            var excludedTypeIds = new int[this.context.withoutCount];
-            for (var i = 0; i < this.context.withoutCount; i++) {
-                excludedTypeIds[i] = this.context.without[i];
+            var withoutCount = ctx.withoutCount;
+            var excludedTypeIds = new int[withoutCount];
+            if (withoutCount > 0) {
+                Array.Copy(ctx.without, 0, excludedTypeIds, 0, withoutCount);
+                Array.Sort(excludedTypeIds);
             }
-            Array.Sort(excludedTypeIds);
 
             return new Filter(this.world, includedTypeIds, excludedTypeIds);
         }

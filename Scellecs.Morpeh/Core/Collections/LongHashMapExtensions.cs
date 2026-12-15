@@ -17,9 +17,10 @@ namespace Scellecs.Morpeh.Collections {
             ArrayHelpers.Grow(ref hashMap.data, newCapacity);
 
             var newBuckets = new int[newCapacity];
+            var slots = hashMap.slots;
 
             for (int i = 0, len = hashMap.lastIndex; i < len; ++i) {
-                ref var slot = ref hashMap.slots[i];
+                ref var slot = ref slots[i];
 
                 var newResizeIndex = (slot.key - 1) & newCapacityMinusOne;
                 slot.next = newBuckets[newResizeIndex] - 1;
@@ -35,9 +36,10 @@ namespace Scellecs.Morpeh.Collections {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static bool Add<T>(this LongHashMap<T> hashMap, long key, in T value, out int slotIndex) {
             var rem = key & hashMap.capacityMinusOne;
+            var slots = hashMap.slots;
 
-            for (var i = hashMap.buckets[rem] - 1; i >= 0; i = hashMap.slots[i].next) {
-                if (hashMap.slots[i].key - 1 == key) {
+            for (var i = hashMap.buckets[rem] - 1; i >= 0; i = slots[i].next) {
+                if (slots[i].key - 1 == key) {
                     slotIndex = -1;
                     return false;
                 }
@@ -45,19 +47,20 @@ namespace Scellecs.Morpeh.Collections {
 
             if (hashMap.freeIndex >= 0) {
                 slotIndex = hashMap.freeIndex;
-                hashMap.freeIndex = hashMap.slots[slotIndex].next;
+                hashMap.freeIndex = slots[slotIndex].next;
             }
             else {
                 if (hashMap.lastIndex == hashMap.capacity) {
                     hashMap.Expand();
                     rem = key & hashMap.capacityMinusOne;
+                    slots = hashMap.slots;
                 }
 
                 slotIndex = hashMap.lastIndex;
                 ++hashMap.lastIndex;
             }
 
-            ref var newSlot = ref hashMap.slots[slotIndex];
+            ref var newSlot = ref slots[slotIndex];
 
             newSlot.key  = key + 1;
             newSlot.next = hashMap.buckets[rem] - 1;
@@ -73,9 +76,10 @@ namespace Scellecs.Morpeh.Collections {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static bool Set<T>(this LongHashMap<T> hashMap, long key, in T value, out int slotIndex) {
             var rem = key & hashMap.capacityMinusOne;
+            var slots = hashMap.slots;
 
-            for (var i = hashMap.buckets[rem] - 1; i >= 0; i = hashMap.slots[i].next) {
-                if (hashMap.slots[i].key - 1 == key) {
+            for (var i = hashMap.buckets[rem] - 1; i >= 0; i = slots[i].next) {
+                if (slots[i].key - 1 == key) {
                     hashMap.data[i] = value;
                     slotIndex       = i;
                     return false;
@@ -84,19 +88,20 @@ namespace Scellecs.Morpeh.Collections {
 
             if (hashMap.freeIndex >= 0) {
                 slotIndex         = hashMap.freeIndex;
-                hashMap.freeIndex = hashMap.slots[slotIndex].next;
+                hashMap.freeIndex = slots[slotIndex].next;
             }
             else {
                 if (hashMap.lastIndex == hashMap.capacity) {
                     hashMap.Expand();
                     rem = key & hashMap.capacityMinusOne;
+                    slots = hashMap.slots;
                 }
 
                 slotIndex = hashMap.lastIndex;
                 ++hashMap.lastIndex;
             }
 
-            ref var newSlot = ref hashMap.slots[slotIndex];
+            ref var newSlot = ref slots[slotIndex];
 
             newSlot.key  = key + 1;
             newSlot.next = hashMap.buckets[rem] - 1;
@@ -112,17 +117,18 @@ namespace Scellecs.Morpeh.Collections {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static bool Remove<T>(this LongHashMap<T> hashMap, long key, [CanBeNull] out T lastValue) {
             var rem = key & hashMap.capacityMinusOne;
+            var slots = hashMap.slots;
 
             int next;
             int num = -1;
             for (var i = hashMap.buckets[rem] - 1; i >= 0; i = next) {
-                ref var slot = ref hashMap.slots[i];
+                ref var slot = ref slots[i];
                 if (slot.key - 1 == key) {
                     if (num < 0) {
                         hashMap.buckets[rem] = slot.next + 1;
                     }
                     else {
-                        hashMap.slots[num].next = slot.next;
+                        slots[num].next = slot.next;
                     }
 
                     lastValue       = hashMap.data[i];
@@ -152,12 +158,13 @@ namespace Scellecs.Morpeh.Collections {
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static bool Has<T>(this LongHashMap<T> hashMap, long key) {
+        public static bool Has(this LongHashMap hashMap, long key) {
             var rem = key & hashMap.capacityMinusOne;
+            var slots = hashMap.slots;
 
             int next;
             for (var i = hashMap.buckets[rem] - 1; i >= 0; i = next) {
-                ref var slot = ref hashMap.slots[i];
+                ref var slot = ref slots[i];
                 if (slot.key - 1 == key) {
                     return true;
                 }
@@ -170,17 +177,10 @@ namespace Scellecs.Morpeh.Collections {
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static bool TryGetValue<T>(this LongHashMap<T> hashMap, long key, [CanBeNull] out T value) {
-            var rem = key & hashMap.capacityMinusOne;
-
-            int next;
-            for (var i = hashMap.buckets[rem] - 1; i >= 0; i = next) {
-                ref var slot = ref hashMap.slots[i];
-                if (slot.key - 1 == key) {
-                    value = hashMap.data[i];
-                    return true;
-                }
-
-                next = slot.next;
+            var index = hashMap.TryGetIndex(key);
+            if (index >= 0) {
+                value = hashMap.data[index];
+                return true;
             }
 
             value = default;
@@ -189,16 +189,9 @@ namespace Scellecs.Morpeh.Collections {
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static T GetValueByKey<T>(this LongHashMap<T> hashMap, long key) {
-            var rem = key & hashMap.capacityMinusOne;
-
-            int next;
-            for (var i = hashMap.buckets[rem] - 1; i >= 0; i = next) {
-                ref var slot = ref hashMap.slots[i];
-                if (slot.key - 1 == key) {
-                    return hashMap.data[i];
-                }
-
-                next = slot.next;
+            var index = hashMap.TryGetIndex(key);
+            if (index >= 0) {
+                return hashMap.data[index];
             }
 
             throw new ArgumentException(nameof(key));
@@ -206,17 +199,10 @@ namespace Scellecs.Morpeh.Collections {
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static ref T TryGetValueRefByKey<T>(this LongHashMap<T> hashMap, long key, out bool exist) {
-            var rem = key & hashMap.capacityMinusOne;
-
-            int next;
-            for (var i = hashMap.buckets[rem] - 1; i >= 0; i = next) {
-                ref var slot = ref hashMap.slots[i];
-                if (slot.key - 1 == key) {
-                    exist = true;
-                    return ref hashMap.data[i];
-                }
-
-                next = slot.next;
+            var index = hashMap.TryGetIndex(key);
+            if (index >= 0) {
+                exist = true;
+                return ref hashMap.data[index];
             }
 
             exist = false;
@@ -225,16 +211,9 @@ namespace Scellecs.Morpeh.Collections {
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static ref T GetValueRefByKey<T>(this LongHashMap<T> hashMap, long key) {
-            var rem = key & hashMap.capacityMinusOne;
-
-            int next;
-            for (var i = hashMap.buckets[rem] - 1; i >= 0; i = next) {
-                ref var slot = ref hashMap.slots[i];
-                if (slot.key - 1 == key) {
-                    return ref hashMap.data[i];
-                }
-
-                next = slot.next;
+            var index = hashMap.TryGetIndex(key);
+            if (index >= 0) {
+                return ref hashMap.data[index];
             }
 
             throw new ArgumentException(nameof(key));
@@ -247,15 +226,16 @@ namespace Scellecs.Morpeh.Collections {
         public static ref T GetValueRefByIndex<T>(this LongHashMap<T> hashMap, int index) => ref hashMap.data[index];
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static long GetKeyByIndex<T>(this LongHashMap<T> hashMap, int index) => hashMap.slots[index].key - 1;
+        public static long GetKeyByIndex(this LongHashMap hashMap, int index) => hashMap.slots[index].key - 1;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static int TryGetIndex<T>(this LongHashMap<T> hashMap, long key) {
+        public static int TryGetIndex(this LongHashMap hashMap, long key) {
             var rem = key & hashMap.capacityMinusOne;
+            var slots = hashMap.slots;
 
             int next;
             for (var i = hashMap.buckets[rem] - 1; i >= 0; i = next) {
-                ref var slot = ref hashMap.slots[i];
+                ref var slot = ref slots[i];
                 if (slot.key - 1 == key) {
                     return i;
                 }
@@ -268,13 +248,15 @@ namespace Scellecs.Morpeh.Collections {
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static void CopyTo<T>(this LongHashMap<T> hashMap, T[] array) {
+            var slots = hashMap.slots;
+            var data = hashMap.data;
             int num = 0;
-            for (int i = 0, li = hashMap.lastIndex; i < li && num < hashMap.length; ++i) {
-                if (hashMap.slots[i].key - 1 < 0) {
+            for (int i = 0, li = hashMap.lastIndex, len = hashMap.length; i < li && num < len; ++i) {
+                if (slots[i].key - 1 < 0) {
                     continue;
                 }
 
-                array[num] = hashMap.data[i];
+                array[num] = data[i];
                 ++num;
             }
         }
@@ -295,11 +277,12 @@ namespace Scellecs.Morpeh.Collections {
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static LongHashMap<T>.Enumerator GetEnumerator<T>(this LongHashMap<T> hashMap) {
-            LongHashMap<T>.Enumerator e;
-            e.hashMap = hashMap;
-            e.index   = 0;
-            e.current = default;
+        public static LongHashMap.Enumerator GetEnumerator(this LongHashMap hashMap) {
+            LongHashMap.Enumerator e;
+            e.slots     = hashMap.slots;
+            e.lastIndex = hashMap.lastIndex;
+            e.index     = 0;
+            e.current   = default;
 
             return e;
         }

@@ -8,7 +8,7 @@ namespace Scellecs.Morpeh.Native {
     [Il2CppSetOption(Option.DivideByZeroChecks, false)]
     public static unsafe class NativeIntSlotMapExtensions {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static int IndexOf(this ref NativeIntSlotMap slotMap, in int key) {
+        public static int IndexOf(this ref NativeIntSlotMap slotMap, int key) {
             var pageIndex = (uint)key >> IntSlotMap.PAGE_SHIFT;
             if (pageIndex < (uint)slotMap.pagesLength) {
                 var page = slotMap.pages[pageIndex];

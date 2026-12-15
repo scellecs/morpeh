@@ -23,7 +23,7 @@ namespace Scellecs.Morpeh.Native {
             return nativeIntHashMap;
         }
 
-        public static ref TNative GetRef<TNative>(this NativeFastList<TNative> fastList, in int index) where TNative : unmanaged => ref *(fastList.data + index);
+        public static ref TNative GetRef<TNative>(this NativeFastList<TNative> fastList, int index) where TNative : unmanaged => ref *(fastList.data + index);
     }
 }
 #endif

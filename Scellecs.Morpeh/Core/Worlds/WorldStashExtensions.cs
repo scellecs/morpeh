@@ -91,7 +91,11 @@
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         [PublicAPI]
         [UnityEngine.Scripting.Preserve]
-        public static DisposableStash<T> GetDisposableStash<T>(this World world, int capacity = -1) where T : struct, IDisposableComponent {
+        public static DisposableStash<T> GetDisposableStash<T>(
+            this World world,
+            int capacity = -1,
+            DisposableStashDisposeAt disposeAt = null,
+            DisposableStashDisposeAll disposeAll = null) where T : struct, IDisposableComponent {
             world.ThreadSafetyCheck();
 
             var cache = DisposableStashCache<T>.byWorld;
@@ -103,16 +107,26 @@
                 }
             }
 
-            return GetDisposableStashSlow<T>(world, capacity);
+            return GetDisposableStashSlow<T>(world, capacity, disposeAt, disposeAll);
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static DisposableStash<T> GetDisposableStashSlow<T>(World world, int capacity) where T : struct, IDisposableComponent {
+        private static DisposableStash<T> GetDisposableStashSlow<T>(
+            World world,
+            int capacity,
+            DisposableStashDisposeAt disposeAt,
+            DisposableStashDisposeAll disposeAll) where T : struct, IDisposableComponent {
             var info = ComponentId<T>.info;
 
             var candidate = world.GetExistingStash(info.id);
             if (candidate != null) {
                 if (candidate is DisposableStash<T> typeStash) {
+                    if (typeStash.disposeAt == null && disposeAt != null) {
+                        typeStash.disposeAt = disposeAt;
+                    }
+                    if (typeStash.disposeAll == null && disposeAll != null) {
+                        typeStash.disposeAll = disposeAll;
+                    }
                     DisposableStashCache<T>.Set(world.identifier, typeStash);
                     return typeStash;
                 }
@@ -122,7 +136,7 @@
 
             world.EnsureStashCapacity(info.id);
 
-            var stash = new DisposableStash<T>(world, info, capacity);
+            var stash = new DisposableStash<T>(world, info, capacity, disposeAt, disposeAll);
             world.stashes[info.id] = stash;
             DisposableStashCache<T>.Set(world.identifier, stash);
             return stash;

@@ -291,9 +291,17 @@ namespace Scellecs.Morpeh {
                 return;
             }
 
-            for (var p = 0; p < this.pagesLength; p++) {
-                var page = this.pages[p];
-                if (page == emptyPage) {
+            var pages = this.pages;
+            var pagesLength = this.pagesLength;
+            var empty = emptyPage;
+            var world = this.world;
+#if !NET5_0_OR_GREATER
+            var table = deBruijn64;
+#endif
+
+            for (var p = 0; p < pagesLength; p++) {
+                var page = pages[p];
+                if (page == empty) {
                     continue;
                 }
 
@@ -313,9 +321,9 @@ namespace Scellecs.Morpeh {
                         var bit = BitOperations.TrailingZeroCount(word);
 #else
                         var lsb = word & (ulong)(-(long)word);
-                        var bit = (int)deBruijn64[(lsb * 0x022fdd63cc95386dUL) >> 58];
+                        var bit = (int)table[(lsb * 0x022fdd63cc95386dUL) >> 58];
 #endif
-                        this.world.TransientChangeRemoveComponent(wordBase + bit, ref this.typeInfo);
+                        world.TransientChangeRemoveComponent(wordBase + bit, ref this.typeInfo);
                         word &= word - 1UL;
                     }
                 }
@@ -435,15 +443,18 @@ namespace Scellecs.Morpeh {
             this.pages = null;
             this.pagesLength = 0;
 #else
-            if (this.pages != null) {
-                for (var i = 0; i < this.pagesLength; i++) {
-                    var page = this.pages[i];
-                    if (page != null && page != emptyPage) {
+            var pages = this.pages;
+            if (pages != null) {
+                var pagesLength = this.pagesLength;
+                var empty = emptyPage;
+                for (var i = 0; i < pagesLength; i++) {
+                    var page = pages[i];
+                    if (page != null && page != empty) {
                         UnmanagedAllocator.Free(page, PAGE_BYTES);
                     }
                 }
 
-                UnmanagedAllocator.Free(this.pages, this.pagesLength * sizeof(ulong*));
+                UnmanagedAllocator.Free(pages, pagesLength * sizeof(ulong*));
                 this.pages = null;
                 this.pagesLength = 0;
             }

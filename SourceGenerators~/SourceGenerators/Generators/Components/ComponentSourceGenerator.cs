@@ -63,8 +63,15 @@
                     .Append(" GetStash(Scellecs.Morpeh.World world) => Scellecs.Morpeh.WorldStashExtensions.");
                 MorpehComponentHelpersSemantic.AppendStashSpecializationGetStashMethod(sb, stashVariation, fullTypeName)
                     .Append("(world, capacity: ")
-                    .Append(component.InitialCapacity)
-                    .AppendLine(");");
+                    .Append(component.InitialCapacity);
+                if (stashVariation == StashVariation.Disposable && component.GenericParams.Length == 0) {
+                    sb.Append(", disposeAt: static (data, index) => ((")
+                        .Append(fullTypeName)
+                        .Append("[])data)[index].Dispose(), disposeAll: static (data, stash) => { var typed = (")
+                        .Append(fullTypeName)
+                        .Append("[])data; foreach (var slot in stash.GetSlotEnumerator()) { typed[slot].Dispose(); } }");
+                }
+                sb.AppendLine(");");
 
                 if (options.EnableSlowComponentApi || component.ForceGenerateSlowApi) {
                     // Has

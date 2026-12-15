@@ -11,14 +11,11 @@ namespace Scellecs.Morpeh.Collections {
         public int key;
         public int next;
     }
-    
+
     [Il2CppSetOption(Option.NullChecks, false)]
     [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
     [Il2CppSetOption(Option.DivideByZeroChecks, false)]
-    /// <summary>
-    /// Similar to Dictionary<int, T></int>. Fully supports only positive range of keys.
-    /// </summary>
-    public sealed class IntHashMap<T> {
+    public class IntHashMap {
         public int length;
         public int capacity;
         public int capacityMinusOne;
@@ -26,12 +23,10 @@ namespace Scellecs.Morpeh.Collections {
         public int freeIndex;
 
         public int[] buckets;
-
-        public T[]    data;
         public IntHashMapSlot[] slots;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public IntHashMap(in int capacity = 0) {
+        internal IntHashMap(int capacity) {
             this.lastIndex = 0;
             this.length    = 0;
             this.freeIndex = -1;
@@ -40,12 +35,11 @@ namespace Scellecs.Morpeh.Collections {
             this.capacity         = this.capacityMinusOne + 1;
 
             this.buckets = new int[this.capacity];
-            this.slots = new IntHashMapSlot[this.capacity];
-            this.data = new T[this.capacity];
+            this.slots   = new IntHashMapSlot[this.capacity];
         }
-        
+
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public IntHashMap(IntHashMap<T> other) {
+        internal IntHashMap(IntHashMap other) {
             this.lastIndex = other.lastIndex;
             this.length    = other.length;
             this.freeIndex = other.freeIndex;
@@ -54,44 +48,66 @@ namespace Scellecs.Morpeh.Collections {
             this.capacity         = other.capacity;
 
             this.buckets = new int[this.capacity];
-            this.slots = new IntHashMapSlot[this.capacity];
-            this.data = new T[this.capacity];
+            this.slots   = new IntHashMapSlot[this.capacity];
 
-            for (int i = 0, len = this.capacity; i < len; i++) {
-                this.buckets[i] = other.buckets[i];
-                this.slots[i] = other.slots[i];
-                this.data[i] = other.data[i];
-            }
+            Array.Copy(other.buckets, 0, this.buckets, 0, this.capacity);
+            Array.Copy(other.slots, 0, this.slots, 0, this.capacity);
         }
 
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
         [Il2CppSetOption(Option.DivideByZeroChecks, false)]
-        public unsafe struct Enumerator {
-            public IntHashMap<T> hashMap;
-
+        public struct Enumerator {
+            public IntHashMapSlot[] slots;
+            public int lastIndex;
             public int index;
             public int current;
 
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
             public bool MoveNext() {
-                for (; this.index < this.hashMap.lastIndex; ++this.index) {
-                    ref var slot = ref this.hashMap.slots[this.index];
-                    if (slot.key - 1 < 0) {
+                var slots = this.slots;
+                var lastIndex = this.lastIndex;
+                for (var idx = this.index; idx < lastIndex; ++idx) {
+                    if (slots[idx].key - 1 < 0) {
                         continue;
                     }
 
-                    this.current = this.index;
-                    ++this.index;
+                    this.current = idx;
+                    this.index   = idx + 1;
 
                     return true;
                 }
 
-                this.index   = this.hashMap.lastIndex + 1;
+                this.index   = lastIndex + 1;
                 this.current = default;
                 return false;
             }
 
-            public int Current => this.current;
+            public int Current {
+                [MethodImpl(MethodImplOptions.AggressiveInlining)]
+                get => this.current;
+            }
+        }
+    }
+
+    [Il2CppSetOption(Option.NullChecks, false)]
+    [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
+    [Il2CppSetOption(Option.DivideByZeroChecks, false)]
+    /// <summary>
+    /// Similar to Dictionary<int, T></int>. Fully supports only positive range of keys.
+    /// </summary>
+    public sealed class IntHashMap<T> : IntHashMap {
+        public T[] data;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public IntHashMap(int capacity = 0) : base(capacity) {
+            this.data = new T[this.capacity];
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public IntHashMap(IntHashMap<T> other) : base(other) {
+            this.data = new T[this.capacity];
+            Array.Copy(other.data, 0, this.data, 0, this.capacity);
         }
     }
 }
