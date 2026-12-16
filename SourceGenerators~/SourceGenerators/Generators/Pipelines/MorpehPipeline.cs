@@ -362,6 +362,11 @@ namespace SourceGenerators.Generators.Pipelines {
                     }
 
                     var semanticModel = ctx.SemanticModel;
+                    var compilation = semanticModel.Compilation;
+
+                    compilation.Assembly.GetAttributes();
+                    compilation.SourceModule.GetAttributes();
+
                     var hasGlobalMetadata = false;
                     var hasOptionsOnlyOutput = false;
                     var hasSystems = false;
