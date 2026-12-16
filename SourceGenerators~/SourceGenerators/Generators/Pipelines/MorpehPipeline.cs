@@ -6,6 +6,7 @@ namespace SourceGenerators.Generators.Pipelines {
     using Components;
     using Injection;
     using Microsoft.CodeAnalysis;
+    using Microsoft.CodeAnalysis.CSharp;
     using Microsoft.CodeAnalysis.CSharp.Syntax;
     using MorpehHelpers.NonSemantic;
     using Options;
@@ -211,20 +212,55 @@ namespace SourceGenerators.Generators.Pipelines {
             }
 
 #if MORPEH_SOURCEGEN_INJECTABLE_SCAN_SLOW
-            if (isClass) {
-                var members = typeDecl.Members;
-
-                for (int i = 0, length = members.Count; i < length; i++) {
-                    var member = members[i];
-                    if (member is FieldDeclarationSyntax { AttributeLists.Count: > 0 } or PropertyDeclarationSyntax { AttributeLists.Count: > 0 }) {
-                        return true;
-                    }
-                }
+            if (isClass && MayHaveInjectableMember(typeDecl, enclosingHasAlias)) {
+                return true;
             }
 #endif
 
             return false;
         }
+
+#if MORPEH_SOURCEGEN_INJECTABLE_SCAN_SLOW
+        private static bool MayHaveInjectableMember(TypeDeclarationSyntax typeDecl, bool enclosingHasAlias) {
+            var members = typeDecl.Members;
+
+            for (int i = 0, length = members.Count; i < length; i++) {
+                var member = members[i];
+                if (member is not (FieldDeclarationSyntax or PropertyDeclarationSyntax)) {
+                    continue;
+                }
+
+                var attrLists = member.AttributeLists;
+                if (attrLists.Count == 0) {
+                    continue;
+                }
+
+                if (CanHaveGlobalAlias(typeDecl)) {
+                    return true;
+                }
+
+                for (int j = 0, listCount = attrLists.Count; j < listCount; j++) {
+                    var attrs = attrLists[j].Attributes;
+
+                    for (int k = 0, attrCount = attrs.Count; k < attrCount; k++) {
+                        if (GetRightmostIdentifier(attrs[k].Name) is MorpehAttributes.INJECTABLE_SHORT_NAME or MorpehAttributes.INJECTABLE_NAME) {
+                            return true;
+                        }
+                    }
+                }
+
+                if (enclosingHasAlias && HasMatchingUsingAlias(typeDecl, attrLists)) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool CanHaveGlobalAlias(SyntaxNode node) {
+            return node.SyntaxTree.Options is CSharpParseOptions { LanguageVersion: >= LanguageVersion.CSharp10 };
+        }
+#endif
 
         private static void CollectCandidateTypes(SyntaxList<MemberDeclarationSyntax> members, bool enclosingHasAlias, List<TypeDeclarationSyntax> results) {
             for (int i = 0, length = members.Count; i < length; i++) {
