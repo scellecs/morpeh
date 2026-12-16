@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Scellecs.Morpeh;
+using Xunit.Abstractions;
 
 [assembly: EcsSystemUpdateMiddleware(typeof(Tests.AssemblySystemMiddleware), 10)]
 [assembly: EcsSystemsGroupUpdateMiddleware(typeof(Tests.AssemblyGroupMiddleware), 10)]
@@ -9,6 +10,13 @@ namespace Tests;
 
 [Collection("Sequential")]
 public class MiddlewareTests {
+    private readonly ITestOutputHelper output;
+
+    public MiddlewareTests(ITestOutputHelper output) {
+        this.output = output;
+        MLogger.SetInstance(new XUnitLogger(this.output));
+    }
+
     [Fact]
     public void AssemblyAndLocalMiddlewares_RunInPriorityOrder_AndDispose() {
         MiddlewareLog.Events.Clear();
