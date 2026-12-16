@@ -205,16 +205,8 @@
                 var members = currentSymbol.GetMembers();
 
                 for (int i = 0, length = members.Length; i < length; i++) {
-                    if (members[i] is not IFieldSymbol fieldSymbol || fieldSymbol.IsStatic) {
-                        continue;
-                    }
-
-                    var attributes = fieldSymbol.GetAttributes();
-
-                    for (int j = 0, attributesLength = attributes.Length; j < attributesLength; j++) {
-                        if (attributes[j].AttributeClass?.Name == MorpehAttributes.INJECTABLE_NAME) {
-                            return true;
-                        }
+                    if (InjectionPipeline.IsInjectableFieldOrPropertySymbol(members[i], out _)) {
+                        return true;
                     }
                 }
 

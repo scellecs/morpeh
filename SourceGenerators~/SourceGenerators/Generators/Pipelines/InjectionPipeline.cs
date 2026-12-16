@@ -180,7 +180,7 @@
             return false;
         }
 
-        private static bool IsInjectableFieldOrPropertySymbol(ISymbol symbol, out INamedTypeSymbol typeSymbol) {
+        internal static bool IsInjectableFieldOrPropertySymbol(ISymbol symbol, out INamedTypeSymbol typeSymbol) {
             if (symbol.IsStatic) {
                 typeSymbol = null!;
                 return false;
