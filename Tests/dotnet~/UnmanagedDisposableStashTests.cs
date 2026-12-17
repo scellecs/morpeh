@@ -54,6 +54,17 @@ public class UnmanagedDisposableStashTests : IDisposable {
     }
 
     [Fact]
+    public void GetStash_AddsMissingDelegates() {
+        var stash = this.world.GetUnmanagedDisposableStash<UnmanagedDisposableTest1>();
+        Assert.Null(stash.dispose);
+        Assert.Null(stash.disposeAll);
+
+        Assert.Same(stash, UnmanagedDisposableTest1.GetStash(this.world));
+        Assert.NotNull(stash.dispose);
+        Assert.NotNull(stash.disposeAll);
+    }
+
+    [Fact]
     public void WorldDispose_DisposesLiveComponents() {
         var disposed = TrackDisposed();
         var world = World.Create();

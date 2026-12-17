@@ -174,6 +174,12 @@
                 var candidate = stashes[id];
                 if (candidate != null) {
                     if (candidate is UnmanagedDisposableStash<T> typeStash) {
+                        if (typeStash.dispose == null && dispose != null) {
+                            typeStash.dispose = dispose;
+                        }
+                        if (typeStash.disposeAll == null && disposeAll != null) {
+                            typeStash.disposeAll = disposeAll;
+                        }
                         return typeStash;
                     }
 
@@ -217,7 +223,7 @@
                 }
             }
 
-            return CreateTagStashSlow<T>(world, capacity);
+            return CreateTagStashSlow(world, typeof(T), ComponentId<T>.info, capacity);
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -226,11 +232,10 @@
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static TagStash CreateTagStashSlow<T>(World world, int capacity) where T : struct, ITagComponent {
-            var info = ComponentId<T>.info;
+        private static TagStash CreateTagStashSlow(World world, Type type, TypeInfo info, int capacity) {
             world.EnsureStashCapacity(info.id);
 
-            var stash = new TagStash(world, typeof(T), info, capacity);
+            var stash = new TagStash(world, type, info, capacity);
             world.stashes[info.id] = stash;
             return stash;
         }
