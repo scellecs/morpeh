@@ -184,4 +184,42 @@ public unsafe class EntityPinnedArrayTests(ITestOutputHelper output) {
         var exception = Record.Exception(() => array.Dispose());
         Assert.Null(exception);
     }
+
+    [Fact]
+    public void AllocatesOnPinnedObjectHeap_AndStaysPinnedAcrossCompactingGC() {
+        var array = new EntityPinnedArray(16);
+        for (int i = 0; i < 16; i++) {
+            array.data[i] = new Entity(0, 0, i + 1, 0);
+        }
+
+        Assert.Equal(GC.MaxGeneration, GC.GetGeneration(array.data));
+        Assert.Null(typeof(EntityPinnedArray).GetField("handle"));
+
+        var initialPtr = (IntPtr)array.ptr;
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+
+        fixed (Entity* fixedPtr = array.data) {
+            Assert.Equal(initialPtr, (IntPtr)fixedPtr);
+        }
+
+        for (int i = 0; i < 16; i++) {
+            Assert.Equal(new Entity(0, 0, i + 1, 0), array.ptr[i]);
+        }
+
+        array.Resize(32);
+        Assert.Equal(GC.MaxGeneration, GC.GetGeneration(array.data));
+
+        var resizedPtr = (IntPtr)array.ptr;
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+
+        fixed (Entity* fixedPtr = array.data) {
+            Assert.Equal(resizedPtr, (IntPtr)fixedPtr);
+        }
+
+        for (int i = 0; i < 16; i++) {
+            Assert.Equal(new Entity(0, 0, i + 1, 0), array.ptr[i]);
+        }
+
+        array.Dispose();
+    }
 }

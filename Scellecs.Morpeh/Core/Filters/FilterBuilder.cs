@@ -3,7 +3,7 @@
     using System.Runtime.CompilerServices;
     using Scellecs.Morpeh.Collections;
     using Unity.IL2CPP.CompilerServices;
-    
+
     [Il2CppSetOption(Option.NullChecks, false)]
     [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
     [Il2CppSetOption(Option.DivideByZeroChecks, false)]
@@ -14,180 +14,254 @@
         internal Context  context;
         internal int      contextVersion;
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static Context RentContext(World world) {
+            var poolLength = world.filterBuilderPoolLength;
+            if (poolLength == 0) {
+                return Context.CreateDefault();
+            }
+            var nextLen = poolLength - 1;
+            world.filterBuilderPoolLength = nextLen;
+            var ctx = world.filterBuilderPool[nextLen];
+            world.filterBuilderPool[nextLen] = null;
+            return ctx;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static void ReturnContext(World world, Context ctx) {
+            var pool = world.filterBuilderPool;
+            var poolLength = world.filterBuilderPoolLength;
+            if (poolLength == pool.Length) {
+                GrowContextPool(world);
+                pool = world.filterBuilderPool;
+            }
+            pool[poolLength] = ctx;
+            world.filterBuilderPoolLength = poolLength + 1;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void GrowContextPool(World world) {
+            Array.Resize(ref world.filterBuilderPool, world.filterBuilderPool.Length << 1);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal static FilterBuilder Create(World world) {
-            var ctx = ContextPool.Get();
-            
-            return new FilterBuilder {
-                world          = world,
-                includeHash    = default,
-                excludeHash    = default,
-                context        = ctx,
-                contextVersion = ctx.version,
-            };
+            var ctx = RentContext(world);
+
+            FilterBuilder fb;
+            fb.world          = world;
+            fb.includeHash    = default;
+            fb.excludeHash    = default;
+            fb.context        = ctx;
+            fb.contextVersion = ctx.version;
+            return fb;
         }
-        
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public FilterBuilder With<T>() where T : struct, IComponent {
-            if (this.contextVersion != this.context.version) {
+            var ctx = this.context;
+            if (this.contextVersion != ctx.version) {
                 FilterBuilderReuseException.Throw();
             }
-            
-            var info = ComponentId<T>.info;
-            
-            for (var i = this.context.withCount - 1; i >= 0; i--) {
-                if (this.context.with[i] == info.id) {
-                    ComponentExistsInFilterException.Throw(typeof(T));
-                }
-            }
-            
-            for (var i = this.context.withoutCount - 1; i >= 0; i--) {
-                if (this.context.without[i] == info.id) {
+
+            var typeId = ComponentId<T>.id;
+            var withCount = ctx.withCount;
+            var withArr = ctx.with;
+            for (var i = withCount - 1; i >= 0; i--) {
+                if (withArr[i] == typeId) {
                     ComponentExistsInFilterException.Throw(typeof(T));
                 }
             }
 
-            if (this.context.withCount == this.context.with.Length) {
-                ArrayHelpers.Grow(ref this.context.with, this.context.with.Length << 1);
+            var withoutCount = ctx.withoutCount;
+            if (withoutCount > 0) {
+                var withoutArr = ctx.without;
+                for (var i = withoutCount - 1; i >= 0; i--) {
+                    if (withoutArr[i] == typeId) {
+                        ComponentExistsInFilterException.Throw(typeof(T));
+                    }
+                }
             }
-            
-            this.context.with[this.context.withCount++] = info.id;
-            unchecked { this.context.version++; }
 
-            return new FilterBuilder {
-                world          = this.world,
-                includeHash    = this.includeHash.Combine(info.hash),
-                excludeHash    = this.excludeHash,
-                context        = this.context,
-                contextVersion = this.context.version,
-            };
+            if (withCount == withArr.Length) {
+                GrowWith(ctx);
+                withArr = ctx.with;
+            }
+
+            withArr[withCount] = typeId;
+            ctx.withCount = withCount + 1;
+            var nextVersion = unchecked(ctx.version + 1);
+            ctx.version = nextVersion;
+
+            FilterBuilder fb;
+            fb.world          = this.world;
+            fb.includeHash    = new TypeHash(this.includeHash.GetValue() ^ ComponentId<T>.hashValue);
+            fb.excludeHash    = this.excludeHash;
+            fb.context        = ctx;
+            fb.contextVersion = nextVersion;
+            return fb;
         }
 
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void GrowWith(Context ctx) {
+            ArrayHelpers.Grow(ref ctx.with, ctx.with.Length << 1);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public FilterBuilder Without<T>() where T : struct, IComponent {
-            if (this.contextVersion != this.context.version) {
+            var ctx = this.context;
+            if (this.contextVersion != ctx.version) {
                 FilterBuilderReuseException.Throw();
             }
-            
-            var info = ComponentId<T>.info;
-            
-            for (var i = this.context.withCount - 1; i >= 0; i--) {
-                if (this.context.with[i] == info.id) {
-                    ComponentExistsInFilterException.Throw(typeof(T));
+
+            var typeId = ComponentId<T>.id;
+            var withCount = ctx.withCount;
+            if (withCount > 0) {
+                var withArr = ctx.with;
+                for (var i = withCount - 1; i >= 0; i--) {
+                    if (withArr[i] == typeId) {
+                        ComponentExistsInFilterException.Throw(typeof(T));
+                    }
                 }
             }
-            
-            for (var i = this.context.withoutCount - 1; i >= 0; i--) {
-                if (this.context.without[i] == info.id) {
+
+            var withoutCount = ctx.withoutCount;
+            var withoutArr = ctx.without;
+            for (var i = withoutCount - 1; i >= 0; i--) {
+                if (withoutArr[i] == typeId) {
                     ComponentExistsInFilterException.Throw(typeof(T));
                 }
             }
 
-            if (this.context.withoutCount == this.context.without.Length) {
-                ArrayHelpers.Grow(ref this.context.without, this.context.without.Length << 1);
+            if (withoutCount == withoutArr.Length) {
+                GrowWithout(ctx);
+                withoutArr = ctx.without;
             }
-            
-            this.context.without[this.context.withoutCount++] = info.id;
-            unchecked { this.context.version++; }
-            
-            return new FilterBuilder {
-                world          = this.world,
-                includeHash    = this.includeHash,
-                excludeHash    = this.excludeHash.Combine(info.hash),
-                context        = this.context,
-                contextVersion = this.context.version,
-            };
+
+            withoutArr[withoutCount] = typeId;
+            ctx.withoutCount = withoutCount + 1;
+            var nextVersion = unchecked(ctx.version + 1);
+            ctx.version = nextVersion;
+
+            FilterBuilder fb;
+            fb.world          = this.world;
+            fb.includeHash    = this.includeHash;
+            fb.excludeHash    = new TypeHash(this.excludeHash.GetValue() ^ ComponentId<T>.hashValue);
+            fb.context        = ctx;
+            fb.contextVersion = nextVersion;
+            return fb;
         }
-        
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void GrowWithout(Context ctx) {
+            ArrayHelpers.Grow(ref ctx.without, ctx.without.Length << 1);
+        }
+
         public FilterBuilder Copy() {
             if (this.contextVersion != this.context.version) {
                 FilterBuilderReuseException.Throw();
             }
-            
-            var ctx = ContextPool.Get();
-            
+
+            var ctx = RentContext(this.world);
+
             if (this.context.withCount > ctx.with.Length) {
                 ArrayHelpers.Grow(ref ctx.with, this.context.withCount);
             }
             Array.Copy(this.context.with, ctx.with, this.context.withCount);
             ctx.withCount = this.context.withCount;
-            
+
             if (this.context.withoutCount > ctx.without.Length) {
                 Array.Resize(ref ctx.without, this.context.withoutCount);
             }
             Array.Copy(this.context.without, ctx.without, this.context.withoutCount);
             ctx.withoutCount = this.context.withoutCount;
-            
-            return new FilterBuilder {
-                world          = this.world,
-                includeHash    = this.includeHash,
-                excludeHash    = this.excludeHash,
-                context        = ctx,
-                contextVersion = ctx.version,
-            };
+
+            FilterBuilder fb;
+            fb.world          = this.world;
+            fb.includeHash    = this.includeHash;
+            fb.excludeHash    = this.excludeHash;
+            fb.context        = ctx;
+            fb.contextVersion = ctx.version;
+            return fb;
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public FilterBuilder Extend<T>() where T : struct, IFilterExtension {
             var newFilter = default(T).Extend(this);
             return newFilter;
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public Filter Build() {
-            if (this.contextVersion != this.context.version) {
+            var ctx = this.context;
+            if (this.contextVersion != ctx.version) {
                 FilterBuilderReuseException.Throw();
             }
-            
-            Filter filter;
-            
-            var lookup = this.world.filtersLookup;
 
-            if (lookup.TryGetValue(this.includeHash.GetValue(), out var excludeMap)) {
-                if (!excludeMap.TryGetValue(this.excludeHash.GetValue(), out filter)) {
-                    filter = this.CompleteBuild();
-                    excludeMap.Add(this.excludeHash.GetValue(), filter, out _);
-                }
-            } else {
-                filter = this.CompleteBuild();
-                var newMap = new LongHashMap<Filter>();
-                newMap.Add(this.excludeHash.GetValue(), filter, out _);
-                lookup.Add(this.includeHash.GetValue(), newMap, out _);
+            var incVal = this.includeHash.GetValue();
+            var excVal = this.excludeHash.GetValue();
+            if (!this.world.filterLookupFlat.TryGet(incVal, excVal, out var filter)) {
+                filter = this.BuildSlow(incVal, excVal);
             }
-            
-            this.context.withCount    = 0;
-            this.context.withoutCount = 0;
-            unchecked { this.context.version++; }
-            
-            ContextPool.Return(this.context);
-            
+
+            ctx.withCount    = 0;
+            ctx.withoutCount = 0;
+            unchecked { ctx.version++; }
+
+            ReturnContext(this.world, ctx);
+
             return filter;
         }
-        
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private Filter BuildSlow(long incVal, long excVal) {
+            var filter = this.CompleteBuild();
+            this.world.filterLookupFlat.Add(incVal, excVal, filter);
+
+            var lookup = this.world.filtersLookup;
+            if (lookup.TryGetValue(incVal, out var excludeMap)) {
+                excludeMap.Add(excVal, filter, out _);
+            } else {
+                var newMap = new LongHashMap<Filter>();
+                newMap.Add(excVal, filter, out _);
+                lookup.Add(incVal, newMap, out _);
+            }
+
+            return filter;
+        }
+
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal Filter CompleteBuild() {
-            var includedTypeIds = new int[this.context.withCount];
-            for (var i = 0; i < this.context.withCount; i++) {
-                includedTypeIds[i] = this.context.with[i];
+            var ctx = this.context;
+            var withCount = ctx.withCount;
+            var includedTypeIds = new int[withCount];
+            if (withCount > 0) {
+                Array.Copy(ctx.with, 0, includedTypeIds, 0, withCount);
+                Array.Sort(includedTypeIds);
             }
-            Array.Sort(includedTypeIds);
-            
-            var excludedTypeIds = new int[this.context.withoutCount];
-            for (var i = 0; i < this.context.withoutCount; i++) {
-                excludedTypeIds[i] = this.context.without[i];
+
+            var withoutCount = ctx.withoutCount;
+            var excludedTypeIds = new int[withoutCount];
+            if (withoutCount > 0) {
+                Array.Copy(ctx.without, 0, excludedTypeIds, 0, withoutCount);
+                Array.Sort(excludedTypeIds);
             }
-            Array.Sort(excludedTypeIds);
-            
+
             return new Filter(this.world, includedTypeIds, excludedTypeIds);
         }
-        
+
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
         [Il2CppSetOption(Option.DivideByZeroChecks, false)]
         internal class Context {
             internal int[] with;
             internal int[] without;
-            
+
             internal int   withCount;
             internal int   withoutCount;
-            
+
             internal int   version;
-            
+
             internal static Context CreateDefault() {
                 return new Context {
                     with         = new int[16],
@@ -196,52 +270,6 @@
                     withoutCount = 0,
                     version      = 0,
                 };
-            }
-        }
-        
-        [Il2CppEagerStaticClassConstruction]
-        [Il2CppSetOption(Option.NullChecks, false)]
-        [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
-        [Il2CppSetOption(Option.DivideByZeroChecks, false)]
-        internal static class ContextPool {
-            internal static Context[] pool;
-            internal static int       poolLength;
-            internal static object    @lock;
-            
-            static ContextPool() {
-                pool = new Context[2];
-                for (var i = 0; i < pool.Length; i++) {
-                    pool[i] = Context.CreateDefault();
-                }
-                
-                poolLength = pool.Length;
-                @lock = new object();
-            }
-            
-            internal static Context Get() {
-                Context ctx;
-                
-                lock (@lock) {
-                    if (poolLength == 0) {
-                        ctx = Context.CreateDefault();
-                    }
-                    else {
-                        ctx = pool[--poolLength];
-                        pool[poolLength] = null;
-                    }
-                }
-                
-                return ctx;
-            }
-            
-            internal static void Return(Context context) {
-                lock (@lock) {
-                    if (poolLength == pool.Length) {
-                        Array.Resize(ref pool, pool.Length << 1);
-                    }
-
-                    pool[poolLength++] = context;
-                }
             }
         }
     }

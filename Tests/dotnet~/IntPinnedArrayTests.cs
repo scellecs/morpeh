@@ -213,4 +213,50 @@ public unsafe class IntPinnedArrayTests(ITestOutputHelper output) {
         var exception = Record.Exception(() => array.Dispose());
         Assert.Null(exception);
     }
+
+    [Fact]
+    public void AllocatesOnPinnedObjectHeap_AndStaysPinnedAcrossCompactingGC() {
+        var array = new IntPinnedArray(16);
+        for (int i = 0; i < 16; i++) {
+            array.data[i] = i * 3 + 1;
+        }
+
+        Assert.Equal(GC.MaxGeneration, GC.GetGeneration(array.data));
+        Assert.Null(typeof(IntPinnedArray).GetField("handle"));
+
+        var initialPtr = (IntPtr)array.ptr;
+        var garbage = new byte[1024][];
+        for (int i = 0; i < garbage.Length; i++) {
+            garbage[i] = new byte[128];
+        }
+        garbage = null;
+
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+        GC.WaitForPendingFinalizers();
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+
+        fixed (int* fixedPtr = array.data) {
+            Assert.Equal(initialPtr, (IntPtr)fixedPtr);
+        }
+
+        for (int i = 0; i < 16; i++) {
+            Assert.Equal(i * 3 + 1, array.ptr[i]);
+        }
+
+        array.Resize(32);
+        Assert.Equal(GC.MaxGeneration, GC.GetGeneration(array.data));
+
+        var resizedPtr = (IntPtr)array.ptr;
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+
+        fixed (int* fixedPtr = array.data) {
+            Assert.Equal(resizedPtr, (IntPtr)fixedPtr);
+        }
+
+        for (int i = 0; i < 16; i++) {
+            Assert.Equal(i * 3 + 1, array.ptr[i]);
+        }
+
+        array.Dispose();
+    }
 }

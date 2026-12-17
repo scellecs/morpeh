@@ -26,7 +26,7 @@ namespace Scellecs.Morpeh.Collections {
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public void Push(in int value) {
+        public void Push(int value) {
             if (this.length == this.capacity) {
                 this.Expand();
             }

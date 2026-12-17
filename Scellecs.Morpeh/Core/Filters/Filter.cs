@@ -39,11 +39,12 @@ namespace Scellecs.Morpeh {
             Exclude = 2
         }
 
+        internal int         archetypesLength;
+        internal Archetype[] archetypes;
+
         internal World world;
 
         internal SwappableLongSlotMap archetypeHashesMap;
-        internal Archetype[] archetypes;
-        internal int         archetypesLength;
 
         internal int[] includedTypeIds;
         internal BitSet includedTypeIdsLookup;
@@ -90,9 +91,9 @@ namespace Scellecs.Morpeh {
             this.world.ThreadSafetyCheck();
             if (this.id >= 0) {
                 if (this.archetypes != null) {
-                    for (int i = 0; i < this.archetypesLength; i++) {
-                        var archetype = this.archetypes[i];
-                        archetype.RemoveFilter(this);
+                    var archetypes = this.archetypes;
+                    for (int i = 0, len = this.archetypesLength; i < len; i++) {
+                        archetypes[i].RemoveFilter(this);
                     }
 #if MORPEH_BURST
 #if MORPEH_DEBUG
@@ -103,7 +104,7 @@ namespace Scellecs.Morpeh {
                     this.chunks?.Clear();
                     this.chunks = null;
 #endif
-                    Array.Clear(this.archetypes, 0, this.archetypesLength);
+                    Array.Clear(archetypes, 0, this.archetypesLength);
                     this.archetypeHashesMap = null;
                     this.archetypes         = null;
                     this.archetypesLength   = 0;
@@ -112,29 +113,33 @@ namespace Scellecs.Morpeh {
                 var incHash = default(TypeHash);
                 var excHash = default(TypeHash);
 
-                if (this.includedTypeIds != null) {
-                    for (int i = 0; i < this.includedTypeIds.Length; i++) {
-                        var typeId = this.includedTypeIds[i];
+                var included = this.includedTypeIds;
+                if (included != null) {
+                    var incLen = included.Length;
+                    for (var i = 0; i < incLen; i++) {
+                        var typeId = included[i];
                         if (ComponentId.TryGet(typeId, out var type)) {
                             ComponentId.TryGet(type, out var info);
                             incHash = incHash.Combine(info.hash);
                         }
                     }
-                    this.world.componentsFiltersWith.Remove(this.includedTypeIds, this);
-                    Array.Clear(this.includedTypeIds, 0, this.includedTypeIds.Length);
+                    this.world.componentsFiltersWith.Remove(included, this);
+                    Array.Clear(included, 0, incLen);
                     this.includedTypeIds = null;
                 }
 
-                if (this.excludedTypeIds != null) {
-                    for (int i = 0; i < this.excludedTypeIds.Length; i++) {
-                        var typeId = this.excludedTypeIds[i];
+                var excluded = this.excludedTypeIds;
+                if (excluded != null) {
+                    var excLen = excluded.Length;
+                    for (var i = 0; i < excLen; i++) {
+                        var typeId = excluded[i];
                         if (ComponentId.TryGet(typeId, out var type)) {
                             ComponentId.TryGet(type, out var info);
                             excHash = excHash.Combine(info.hash);
                         }
                     }
-                    this.world.componentsFiltersWithout.Remove(this.excludedTypeIds, this);
-                    Array.Clear(this.excludedTypeIds, 0, this.excludedTypeIds.Length);
+                    this.world.componentsFiltersWithout.Remove(excluded, this);
+                    Array.Clear(excluded, 0, excLen);
                     this.excludedTypeIds = null;
                 }
 
@@ -144,6 +149,7 @@ namespace Scellecs.Morpeh {
                         excludeMap.Remove(excHash.GetValue(), out _);
                     }
                 }
+                this.world.filterLookupFlat?.Remove(incHash.GetValue(), excHash.GetValue());
 
                 this.includedTypeIdsLookup?.Clear();
                 this.includedTypeIdsLookup = null;
@@ -185,19 +191,19 @@ namespace Scellecs.Morpeh {
         
         [PublicAPI]
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public Entity First() {
+        public unsafe Entity First() {
             this.world.ThreadSafetyCheck();
             
             if (this.archetypesLength == 0) {
                 FilterSourceSequenceIsEmptyException.Throw();
             }
             
-            return this.archetypes[0].entities.data[0];
+            return this.archetypes[0].entities.ptr[0];
         }
         
         [PublicAPI]
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public Entity GetEntity(int position) {
+        public unsafe Entity GetEntity(int position) {
             this.world.ThreadSafetyCheck();
             
             var accum = 0;
@@ -206,7 +212,7 @@ namespace Scellecs.Morpeh {
                 var archetype = this.archetypes[i];
                 
                 if (position < accum + archetype.length) {
-                    return archetype.entities.data[position - accum];
+                    return archetype.entities.ptr[position - accum];
                 }
                 
                 accum += archetype.length;
@@ -218,9 +224,9 @@ namespace Scellecs.Morpeh {
         
         [PublicAPI]
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public Entity FirstOrDefault() {
+        public unsafe Entity FirstOrDefault() {
             this.world.ThreadSafetyCheck();
-            return this.archetypesLength != 0 ? this.archetypes[0].entities.data[0] : default;
+            return this.archetypesLength != 0 ? this.archetypes[0].entities.ptr[0] : default;
         }
         
         [PublicAPI]
@@ -307,7 +313,7 @@ namespace Scellecs.Morpeh {
 
         [PublicAPI]
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public Enumerator GetEnumerator() {
+        public unsafe Enumerator GetEnumerator() {
             this.world.ThreadSafetyCheck();
             Enumerator e;
             
@@ -327,14 +333,14 @@ namespace Scellecs.Morpeh {
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
         [Il2CppSetOption(Option.DivideByZeroChecks, false)]
-        public struct Enumerator
+        public unsafe struct Enumerator
 #if MORPEH_DEBUG
             : IDisposable
 #endif
         {
-            internal int      entityIndex;
-            internal int      archetypeIndex;
-            internal Entity[] entities;
+            internal int         entityIndex;
+            internal int         archetypeIndex;
+            internal Entity*     entities;
             internal Archetype[] archetypes;
             
 #if MORPEH_DEBUG
@@ -364,7 +370,7 @@ namespace Scellecs.Morpeh {
 
                 var archetype = this.archetypes[this.archetypeIndex];
                 
-                this.entities    = archetype.entities.data;
+                this.entities    = archetype.entities.ptr;
                 this.entityIndex = archetype.length - 1;
                 
                 return true;
