@@ -16,6 +16,15 @@ namespace Scellecs.Morpeh {
         internal static Dictionary<Type, TypeInfo> typeAssociation = new Dictionary<Type, TypeInfo>();
         internal static Dictionary<int, Type> idAssociation = new Dictionary<int, Type>();
 
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static TypeInfo Register(Type type) {
+            var typeId = ComponentsCounter.Increment();
+            var typeHash = Math.Abs(7_777_777_777_777_777_773L * typeId);
+            var info = new TypeInfo(new TypeHash(typeHash), typeId);
+            Add(type, info);
+            return info;
+        }
+
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal static void Add(Type type, TypeInfo typeInfo) {
             typeAssociation.Add(type, typeInfo);
@@ -47,27 +56,11 @@ namespace Scellecs.Morpeh {
         internal static TypeInfo info;
         internal static int id;
         internal static long hashValue;
-        internal static bool initialized;
         
         static ComponentId() {
-            Warmup();
-        }
-
-        public static void Warmup() {
-            if (initialized) {
-                return;
-            }
-            
-            initialized = true;
-            
-            var typeId = ComponentsCounter.Increment();
-            var typeHash = Math.Abs(7_777_777_777_777_777_773L * typeId);
-            
-            id = typeId;
-            hashValue = typeHash;
-            info = new TypeInfo(new TypeHash(typeHash), typeId);
-            
-            ComponentId.Add(typeof(T), info);
+            info = ComponentId.Register(typeof(T));
+            id = info.id;
+            hashValue = info.hash.GetValue();
         }
     }
 }

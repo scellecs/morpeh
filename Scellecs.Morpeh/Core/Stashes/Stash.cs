@@ -328,25 +328,6 @@ namespace Scellecs.Morpeh {
             this.empty = new T[1];
         }
 
-        Type IStash.Type {
-            [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            get => this.type;
-        }
-
-        int IStash.Length {
-            [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            get => this.map.length;
-        }
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        bool IStash.IsEmpty() => this.IsEmpty();
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        bool IStash.IsNotEmpty() => this.IsNotEmpty();
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        bool IStash.Has(Entity entity) => this.Has(entity);
-
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         void IStash.UpdateEntitiesMeta(ushort[] entitiesGens, uint entityIdLimit) {
             this.UpdateEntitiesMetaCore(entitiesGens, entityIdLimit);
