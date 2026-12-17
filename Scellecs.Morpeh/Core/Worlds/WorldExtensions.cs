@@ -233,7 +233,7 @@ namespace Scellecs.Morpeh {
                         continue;
                     }
                     
-                    archetype.filters[slotIndex].RemoveArchetype(archetype);
+                    archetype.filters[slotIndex].RemoveArchetypeAt(archetype.filterSlots[slotIndex]);
                 }
                 
                 archetype.ClearFilters();
@@ -394,7 +394,6 @@ namespace Scellecs.Morpeh {
                     }
 
                     filter.AddArchetype(nextArchetype);
-                    nextArchetype.AddFilter(filter);
                 }
 
                 entityData.currentArchetype.components.CopyTo(nextArchetype.components);
@@ -442,9 +441,7 @@ namespace Scellecs.Morpeh {
                     continue;
                 }
                     
-                if (filter.AddArchetypeIfMatches(archetype)) {
-                    archetype.AddFilter(filter);
-                }
+                filter.AddArchetypeIfMatches(archetype);
             }
         }
         
