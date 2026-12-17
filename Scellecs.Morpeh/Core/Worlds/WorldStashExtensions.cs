@@ -54,37 +54,29 @@
         public static Stash<T> GetStash<T>(this World world, int capacity = -1) where T : struct, IDataComponent {
             world.ThreadSafetyCheck();
 
-            var cache = StashCache<T>.byWorld;
-            var worldId = world.identifier;
-            if ((uint)worldId < (uint)cache.Length) {
-                var cached = cache[worldId];
-                if (cached != null) {
-                    return cached;
+            var id = ComponentId<T>.id;
+            var stashes = world.stashes;
+            if ((uint)id < (uint)stashes.Length) {
+                var candidate = stashes[id];
+                if (candidate != null) {
+                    if (candidate is Stash<T> typeStash) {
+                        return typeStash;
+                    }
+
+                    ThrowMismatchStash(candidate);
                 }
             }
 
-            return GetStashSlow<T>(world, capacity);
+            return CreateStashSlow<T>(world, capacity);
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static Stash<T> GetStashSlow<T>(World world, int capacity) where T : struct, IDataComponent {
+        private static Stash<T> CreateStashSlow<T>(World world, int capacity) where T : struct, IDataComponent {
             var info = ComponentId<T>.info;
-
-            var candidate = world.GetExistingStash(info.id);
-            if (candidate != null) {
-                if (candidate is Stash<T> typeStash) {
-                    StashCache<T>.Set(world.identifier, typeStash);
-                    return typeStash;
-                }
-
-                throw new InvalidOperationException($"Stash {candidate.Type} already exists, but with different Stash type.");
-            }
-
             world.EnsureStashCapacity(info.id);
 
             var stash = new Stash<T>(world, info, capacity);
             world.stashes[info.id] = stash;
-            StashCache<T>.Set(world.identifier, stash);
             return stash;
         }
 
@@ -98,47 +90,39 @@
             DisposableStashDisposeAll disposeAll = null) where T : struct, IDisposableComponent {
             world.ThreadSafetyCheck();
 
-            var cache = DisposableStashCache<T>.byWorld;
-            var worldId = world.identifier;
-            if ((uint)worldId < (uint)cache.Length) {
-                var cached = cache[worldId];
-                if (cached != null) {
-                    return cached;
+            var id = ComponentId<T>.id;
+            var stashes = world.stashes;
+            if ((uint)id < (uint)stashes.Length) {
+                var candidate = stashes[id];
+                if (candidate != null) {
+                    if (candidate is DisposableStash<T> typeStash) {
+                        if (typeStash.disposeAt == null && disposeAt != null) {
+                            typeStash.disposeAt = disposeAt;
+                        }
+                        if (typeStash.disposeAll == null && disposeAll != null) {
+                            typeStash.disposeAll = disposeAll;
+                        }
+                        return typeStash;
+                    }
+
+                    ThrowMismatchStash(candidate);
                 }
             }
 
-            return GetDisposableStashSlow<T>(world, capacity, disposeAt, disposeAll);
+            return CreateDisposableStashSlow<T>(world, capacity, disposeAt, disposeAll);
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static DisposableStash<T> GetDisposableStashSlow<T>(
+        private static DisposableStash<T> CreateDisposableStashSlow<T>(
             World world,
             int capacity,
             DisposableStashDisposeAt disposeAt,
             DisposableStashDisposeAll disposeAll) where T : struct, IDisposableComponent {
             var info = ComponentId<T>.info;
-
-            var candidate = world.GetExistingStash(info.id);
-            if (candidate != null) {
-                if (candidate is DisposableStash<T> typeStash) {
-                    if (typeStash.disposeAt == null && disposeAt != null) {
-                        typeStash.disposeAt = disposeAt;
-                    }
-                    if (typeStash.disposeAll == null && disposeAll != null) {
-                        typeStash.disposeAll = disposeAll;
-                    }
-                    DisposableStashCache<T>.Set(world.identifier, typeStash);
-                    return typeStash;
-                }
-
-                throw new InvalidOperationException($"Stash {candidate.Type} already exists, but with different Stash type.");
-            }
-
             world.EnsureStashCapacity(info.id);
 
             var stash = new DisposableStash<T>(world, info, capacity, disposeAt, disposeAll);
             world.stashes[info.id] = stash;
-            DisposableStashCache<T>.Set(world.identifier, stash);
             return stash;
         }
 

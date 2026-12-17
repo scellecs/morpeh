@@ -385,10 +385,6 @@ namespace Scellecs.Morpeh {
 
             this.world.ThreadSafetyCheck();
 
-            if (this.world != null) {
-                DisposableStashCache<T>.Clear(this.world.identifier);
-            }
-
             var disposeAll = this.disposeAll;
             if (disposeAll != null) {
                 var lastIndex = this.map.lastIndex;

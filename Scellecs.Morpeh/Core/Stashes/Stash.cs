@@ -592,10 +592,6 @@ namespace Scellecs.Morpeh {
 
             this.world.ThreadSafetyCheck();
 
-            if (this.world != null) {
-                StashCache<T>.Clear(this.world.identifier);
-            }
-
             if (this.map.lastIndex > 0) {
                 Array.Clear(this.data, 0, this.map.lastIndex);
             }
