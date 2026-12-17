@@ -133,6 +133,13 @@ public class ActivableGameObject {
     }
 }
 
+public struct DataAndDisposableTest : IDataComponent, IDisposableComponent {
+    public int value;
+
+    public void Dispose() {
+    }
+}
+
 public struct PooledObjectView : IDisposableComponent {
     public ActivableGameObject go;
 

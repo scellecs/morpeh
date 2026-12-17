@@ -41,11 +41,11 @@ namespace Scellecs.Morpeh {
     [Il2CppSetOption(Option.DivideByZeroChecks, false)]
     public unsafe sealed class DisposableStash<T> : DisposableStash, IStash where T : struct, IDisposableComponent {
         public T[] data;
-        internal T empty;
+        internal T[] empty;
 
         public ref T Empty {
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            get => ref this.empty;
+            get => ref this.empty[0];
         }
 
         [UnityEngine.Scripting.Preserve]
@@ -57,7 +57,7 @@ namespace Scellecs.Morpeh {
             DisposableStashDisposeAll disposeAll = null)
             : base(world, typeInfo, typeof(T), capacity, disposeAt, disposeAll) {
             this.data = new T[this.map.capacity];
-            this.empty = default;
+            this.empty = new T[1];
         }
 
         Type IStash.Type {
@@ -119,7 +119,7 @@ namespace Scellecs.Morpeh {
 #endif
             }
 
-            return ref this.empty;
+            return ref this.empty[0];
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -162,7 +162,7 @@ namespace Scellecs.Morpeh {
             }
 
             exist = false;
-            return ref this.empty;
+            return ref this.empty[0];
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -400,7 +400,7 @@ namespace Scellecs.Morpeh {
             this.disposeAt = null;
             this.disposeAll = null;
             this.data = null;
-            this.empty = default;
+            this.empty = null;
         }
 
         [Il2CppSetOption(Option.NullChecks, false)]

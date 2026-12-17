@@ -30,6 +30,41 @@ public class StashTests {
     }
 
     [Fact]
+    public void GetStash_ReturnsOneStashPerWorld() {
+        var stash = IntTest1.GetStash(this.world);
+        var stash2 = IntTest1.GetStash(this.world2);
+
+        Assert.Same(stash, IntTest1.GetStash(this.world));
+        Assert.Same(stash2, IntTest1.GetStash(this.world2));
+        Assert.NotSame(stash, stash2);
+    }
+
+    [Fact]
+    public void GetStash_ReusedWorldIdReturnsNewStash() {
+        var oldWorld = World.Create();
+        var oldIdentifier = oldWorld.identifier;
+        var oldStash = IntTest1.GetStash(oldWorld);
+        var oldDisposableStash = DisposableTest1.GetStash(oldWorld);
+        oldWorld.Dispose();
+
+        var newWorld = World.Create();
+        Assert.Equal(oldIdentifier, newWorld.identifier);
+        Assert.NotSame(oldStash, IntTest1.GetStash(newWorld));
+        Assert.NotSame(oldDisposableStash, DisposableTest1.GetStash(newWorld));
+
+        newWorld.Dispose();
+    }
+
+    [Fact]
+    public void GetStash_DifferentStashTypeThrowsException() {
+        this.world.GetStash<DataAndDisposableTest>();
+        this.world2.GetDisposableStash<DataAndDisposableTest>();
+
+        Assert.Throws<InvalidOperationException>(() => this.world.GetDisposableStash<DataAndDisposableTest>());
+        Assert.Throws<InvalidOperationException>(() => this.world2.GetStash<DataAndDisposableTest>());
+    }
+
+    [Fact]
     public void WorldGetReflectionStash_WorksCorretly() {
         var reflectionStash = this.world.GetReflectionStash(typeof(IntTest2));
         Assert.NotNull(reflectionStash);

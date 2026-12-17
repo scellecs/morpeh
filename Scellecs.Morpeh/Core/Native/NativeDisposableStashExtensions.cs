@@ -15,7 +15,7 @@ namespace Scellecs.Morpeh.Native {
             var nativeStash = default(NativeDisposableStash<TNative>);
 
             fixed (TNative* dataPtr = &stash.data[0]) 
-            fixed (TNative* emptyPtr = &stash.empty) {
+            fixed (TNative* emptyPtr = &stash.empty[0]) {
                 nativeIntSlotMap.pages = slotMap.pages;
                 nativeIntSlotMap.pagesLength = slotMap.pagesLength;
                 nativeIntSlotMap.slots = slotMap.slots.ptr;

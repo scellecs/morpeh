@@ -19,7 +19,7 @@ namespace Scellecs.Morpeh.Tests.Unity.NativeStash {
                 stash.Add(world.CreateEntity(), new TestComponent0() { value = i });
             }
 
-            ref var empty = ref stash.empty;
+            ref var empty = ref stash.Empty;
             empty.value = -999;
 
             var nativeStash = stash.AsNative();
@@ -30,7 +30,7 @@ namespace Scellecs.Morpeh.Tests.Unity.NativeStash {
             Assert.IsTrue(nativeStash.data != null);
             Assert.IsTrue(nativeStash.empty != null);
 
-            Assert.AreEqual(stash.empty.value, nativeStash.empty->value);
+            Assert.AreEqual(stash.Empty.value, nativeStash.empty->value);
             Assert.AreEqual(stash.map.capacityMinusOne, *nativeStash.map.capacityMinusOnePtr);
         }
 
