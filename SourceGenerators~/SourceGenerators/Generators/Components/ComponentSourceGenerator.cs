@@ -71,6 +71,11 @@
                         .Append(fullTypeName)
                         .Append("[])data; foreach (var slot in stash.GetSlotEnumerator()) { typed[slot].Dispose(); } }");
                 }
+                if (stashVariation == StashVariation.UnmanagedDisposable && component.GenericParams.Length == 0) {
+                    sb.Append(", dispose: static (ref ")
+                        .Append(fullTypeName)
+                        .Append(" component) => component.Dispose(), disposeAll: static stash => { var enumerator = Scellecs.Morpeh.UnmanagedDisposableStashExtensions.GetEnumerator(stash); while (enumerator.MoveNext()) { enumerator.Current.Dispose(); } }");
+                }
                 sb.AppendLine(");");
 
                 if (options.EnableSlowComponentApi || component.ForceGenerateSlowApi) {

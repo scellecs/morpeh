@@ -16,6 +16,12 @@
                 case StashVariation.Disposable: {
                     return StringBuilderPool.Get().Append("Scellecs.Morpeh.DisposableStash<").Append(componentDecl).Append('>').ToStringAndReturn();
                 }
+                case StashVariation.UnmanagedData: {
+                    return StringBuilderPool.Get().Append("Scellecs.Morpeh.UnmanagedStash<").Append(componentDecl).Append('>').ToStringAndReturn();
+                }
+                case StashVariation.UnmanagedDisposable: {
+                    return StringBuilderPool.Get().Append("Scellecs.Morpeh.UnmanagedDisposableStash<").Append(componentDecl).Append('>').ToStringAndReturn();
+                }
                 default: {
                     return StringBuilderPool.Get().Append("Scellecs.Morpeh.Stash<").Append(componentDecl).Append('>').ToStringAndReturn();
                 }
@@ -29,6 +35,12 @@
                 }
                 case StashVariation.Disposable: {
                     return sb.Append("Scellecs.Morpeh.DisposableStash<").Append(componentDecl).Append('>');
+                }
+                case StashVariation.UnmanagedData: {
+                    return sb.Append("Scellecs.Morpeh.UnmanagedStash<").Append(componentDecl).Append('>');
+                }
+                case StashVariation.UnmanagedDisposable: {
+                    return sb.Append("Scellecs.Morpeh.UnmanagedDisposableStash<").Append(componentDecl).Append('>');
                 }
                 default: {
                     return sb.Append("Scellecs.Morpeh.Stash<").Append(componentDecl).Append('>');
@@ -85,6 +97,12 @@
                 case StashVariation.Disposable: {
                     return StringBuilderPool.Get().Append("GetDisposableStash<").Append(componentDecl).Append('>').ToStringAndReturn();
                 }
+                case StashVariation.UnmanagedData: {
+                    return StringBuilderPool.Get().Append("GetUnmanagedStash<").Append(componentDecl).Append('>').ToStringAndReturn();
+                }
+                case StashVariation.UnmanagedDisposable: {
+                    return StringBuilderPool.Get().Append("GetUnmanagedDisposableStash<").Append(componentDecl).Append('>').ToStringAndReturn();
+                }
                 default: {
                     return StringBuilderPool.Get().Append("GetStash<").Append(componentDecl).Append('>').ToStringAndReturn();
                 }
@@ -99,6 +117,12 @@
                 case StashVariation.Disposable: {
                     return sb.Append("GetDisposableStash<").Append(componentDecl).Append('>');
                 }
+                case StashVariation.UnmanagedData: {
+                    return sb.Append("GetUnmanagedStash<").Append(componentDecl).Append('>');
+                }
+                case StashVariation.UnmanagedDisposable: {
+                    return sb.Append("GetUnmanagedDisposableStash<").Append(componentDecl).Append('>');
+                }
                 default: {
                     return sb.Append("GetStash<").Append(componentDecl).Append('>');
                 }
@@ -109,6 +133,8 @@
             return variation switch {
                 StashVariation.Tag => "Scellecs.Morpeh.ITagComponent",
                 StashVariation.Disposable => "Scellecs.Morpeh.IDisposableComponent",
+                StashVariation.UnmanagedData => "Scellecs.Morpeh.IUnmanagedDataComponent",
+                StashVariation.UnmanagedDisposable => "Scellecs.Morpeh.IUnmanagedDisposableComponent",
                 _ => "Scellecs.Morpeh.IDataComponent"
             };
         }
@@ -163,24 +189,23 @@
                 var member = members[i];
                 var kind = member.Kind;
                 if (kind is SymbolKind.Field or SymbolKind.Property) {
-                    if (!member.IsStatic) {
-                        hasInstanceFieldOrProperty = true;
-                        if (hasParameterlessDispose) {
-                            return StashVariation.Disposable;
-                        }
-                    }
-                } else if (kind == SymbolKind.Method && !hasParameterlessDispose) {
-                    if (member.Name == "Dispose" && member is IMethodSymbol { Parameters.Length: 0 }) {
-                        hasParameterlessDispose = true;
-                        if (hasInstanceFieldOrProperty) {
-                            return StashVariation.Disposable;
-                        }
-                    }
+                    hasInstanceFieldOrProperty |= !member.IsStatic;
+                } else if (kind == SymbolKind.Method) {
+                    hasParameterlessDispose |= member.Name == "Dispose" && member is IMethodSymbol { Parameters.Length: 0 };
+                }
+
+                if (hasInstanceFieldOrProperty && hasParameterlessDispose) {
+                    break;
                 }
             }
 
             if (!hasInstanceFieldOrProperty) {
                 return StashVariation.Tag;
+            }
+
+            // Component<int> can be unmanaged while Component<T> is not, and the stash type comes from the declaration.
+            if (typeSymbol.OriginalDefinition.IsUnmanagedType) {
+                return hasParameterlessDispose ? StashVariation.UnmanagedDisposable : StashVariation.UnmanagedData;
             }
 
             return hasParameterlessDispose ? StashVariation.Disposable : StashVariation.Data;

@@ -83,6 +83,38 @@
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         [PublicAPI]
         [UnityEngine.Scripting.Preserve]
+        public static UnmanagedStash<T> GetUnmanagedStash<T>(this World world, int capacity = -1) where T : unmanaged, IUnmanagedDataComponent {
+            world.ThreadSafetyCheck();
+
+            var id = ComponentId<T>.id;
+            var stashes = world.stashes;
+            if ((uint)id < (uint)stashes.Length) {
+                var candidate = stashes[id];
+                if (candidate != null) {
+                    if (candidate is UnmanagedStash<T> typeStash) {
+                        return typeStash;
+                    }
+
+                    ThrowMismatchStash(candidate);
+                }
+            }
+
+            return CreateUnmanagedStashSlow<T>(world, capacity);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static UnmanagedStash<T> CreateUnmanagedStashSlow<T>(World world, int capacity) where T : unmanaged, IUnmanagedDataComponent {
+            var info = ComponentId<T>.info;
+            world.EnsureStashCapacity(info.id);
+
+            var stash = new UnmanagedStash<T>(world, info, capacity);
+            world.stashes[info.id] = stash;
+            return stash;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        [PublicAPI]
+        [UnityEngine.Scripting.Preserve]
         public static DisposableStash<T> GetDisposableStash<T>(
             this World world,
             int capacity = -1,
@@ -122,6 +154,46 @@
             world.EnsureStashCapacity(info.id);
 
             var stash = new DisposableStash<T>(world, info, capacity, disposeAt, disposeAll);
+            world.stashes[info.id] = stash;
+            return stash;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        [PublicAPI]
+        [UnityEngine.Scripting.Preserve]
+        public static UnmanagedDisposableStash<T> GetUnmanagedDisposableStash<T>(
+            this World world,
+            int capacity = -1,
+            UnmanagedDisposableStashDispose<T> dispose = null,
+            UnmanagedDisposableStashDisposeAll<T> disposeAll = null) where T : unmanaged, IUnmanagedDisposableComponent {
+            world.ThreadSafetyCheck();
+
+            var id = ComponentId<T>.id;
+            var stashes = world.stashes;
+            if ((uint)id < (uint)stashes.Length) {
+                var candidate = stashes[id];
+                if (candidate != null) {
+                    if (candidate is UnmanagedDisposableStash<T> typeStash) {
+                        return typeStash;
+                    }
+
+                    ThrowMismatchStash(candidate);
+                }
+            }
+
+            return CreateUnmanagedDisposableStashSlow<T>(world, capacity, dispose, disposeAll);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static UnmanagedDisposableStash<T> CreateUnmanagedDisposableStashSlow<T>(
+            World world,
+            int capacity,
+            UnmanagedDisposableStashDispose<T> dispose,
+            UnmanagedDisposableStashDisposeAll<T> disposeAll) where T : unmanaged, IUnmanagedDisposableComponent {
+            var info = ComponentId<T>.info;
+            world.EnsureStashCapacity(info.id);
+
+            var stash = new UnmanagedDisposableStash<T>(world, info, capacity, dispose, disposeAll);
             world.stashes[info.id] = stash;
             return stash;
         }

@@ -13,7 +13,7 @@ namespace Scellecs.Morpeh.Tests.Unity.NativeStash {
         public unsafe void AsNative_WorksCorrectly() {
             var count = 100_000;
             var world = World.Create();
-            var stash = world.GetStash<TestComponent0>();
+            var stash = world.GetUnmanagedStash<TestComponent0>();
 
             for (int i = 0; i < count; i++) {
                 stash.Add(world.CreateEntity(), new TestComponent0() { value = i });
@@ -24,14 +24,13 @@ namespace Scellecs.Morpeh.Tests.Unity.NativeStash {
 
             var nativeStash = stash.AsNative();
 
-            Assert.IsTrue(nativeStash.map.buckets != null);
+            Assert.IsTrue(nativeStash.map.pages != null);
             Assert.IsTrue(nativeStash.map.slots != null);
-            Assert.IsTrue(nativeStash.map.capacityMinusOnePtr != null);
             Assert.IsTrue(nativeStash.data != null);
             Assert.IsTrue(nativeStash.empty != null);
 
             Assert.AreEqual(stash.Empty.value, nativeStash.empty->value);
-            Assert.AreEqual(stash.map.capacityMinusOne, *nativeStash.map.capacityMinusOnePtr);
+            Assert.AreEqual(stash.map.pagesLength, nativeStash.map.pagesLength);
         }
 
         [Test]
@@ -39,7 +38,7 @@ namespace Scellecs.Morpeh.Tests.Unity.NativeStash {
             var count = 10_000;
             var world = World.Create();
             var entities = new Entity[count];
-            var stash = world.GetStash<TestComponent0>();
+            var stash = world.GetUnmanagedStash<TestComponent0>();
             var sum = 0;
 
             for (int i = 0; i < count; i++) {
@@ -64,10 +63,27 @@ namespace Scellecs.Morpeh.Tests.Unity.NativeStash {
         }
 
         [Test]
+        public void AsNative_DisposableStash_WorksCorrectly() {
+            var world = World.Create();
+            var stash = world.GetUnmanagedDisposableStash<TestDisposableComponent>();
+            var entity = world.CreateEntity();
+            stash.Add(entity, new TestDisposableComponent { value = 7 });
+
+            var nativeStash = stash.AsNative();
+            Assert.IsTrue(nativeStash.Has(entity));
+            Assert.AreEqual(7, nativeStash.Get(entity).value);
+
+            nativeStash.Get(entity).value = 8;
+            Assert.AreEqual(8, stash.Get(entity).value);
+
+            world.Dispose();
+        }
+
+        [Test]
         public void GetOutExists_WorksCorrectly() {
             var world = World.Create();
-            var stash0 = world.GetStash<TestComponent0>();
-            var stash1 = world.GetStash<TestComponent1>();
+            var stash0 = world.GetUnmanagedStash<TestComponent0>();
+            var stash1 = world.GetUnmanagedStash<TestComponent1>();
 
             var count = 3;
             var entities = new Entity[count];
@@ -108,8 +124,8 @@ namespace Scellecs.Morpeh.Tests.Unity.NativeStash {
             var count = 1000;
             var world = World.Create();
             var entities = new Entity[count];
-            var stash0 = world.GetStash<TestComponent0>();
-            var stash1 = world.GetStash<TestComponent1>();
+            var stash0 = world.GetUnmanagedStash<TestComponent0>();
+            var stash1 = world.GetUnmanagedStash<TestComponent1>();
 
             for (int i = 0; i < count; i++) {
                 var ent = world.CreateEntity();
@@ -152,8 +168,8 @@ namespace Scellecs.Morpeh.Tests.Unity.NativeStash {
         [Test]
         public void Has_WorksCorrectly() {
             var world = World.Create();
-            var stash0 = world.GetStash<TestComponent0>();
-            var stash1 = world.GetStash<TestComponent1>();
+            var stash0 = world.GetUnmanagedStash<TestComponent0>();
+            var stash1 = world.GetUnmanagedStash<TestComponent1>();
             var count = 10_000;
             var entities = new Entity[count];
             var component0Count = 0;

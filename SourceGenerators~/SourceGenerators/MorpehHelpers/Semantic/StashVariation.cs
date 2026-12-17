@@ -4,5 +4,7 @@
         Tag,
         Disposable,
         Data,
+        UnmanagedData,
+        UnmanagedDisposable,
     }
 }
