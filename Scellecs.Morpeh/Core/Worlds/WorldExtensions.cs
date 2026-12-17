@@ -374,7 +374,7 @@ namespace Scellecs.Morpeh {
                     var match = true;
 
                     for (var i = addedCount - 1; i >= 0; i--) {
-                        if (filter.excludedTypeIdsLookup.IsSet(addedArr[addedOffset + i])) {
+                        if (filter.IsExcluded(addedArr[addedOffset + i])) {
                             match = false;
                             break;
                         }
@@ -382,7 +382,7 @@ namespace Scellecs.Morpeh {
 
                     if (match) {
                         for (var i = removedCount - 1; i >= 0; i--) {
-                            if (filter.includedTypeIdsLookup.IsSet(removedArr[removedOffset + i])) {
+                            if (filter.IsIncluded(removedArr[removedOffset + i])) {
                                 match = false;
                                 break;
                             }

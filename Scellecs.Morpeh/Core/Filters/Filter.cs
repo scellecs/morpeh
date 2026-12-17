@@ -47,10 +47,10 @@ namespace Scellecs.Morpeh {
         internal SwappableLongSlotMap archetypeHashesMap;
 
         internal int[] includedTypeIds;
-        internal BitSet includedTypeIdsLookup;
-        
         internal int[] excludedTypeIds;
-        internal BitSet excludedTypeIdsLookup;
+
+        internal ulong includedMask;
+        internal ulong excludedMask;
         
         internal int id;
 
@@ -68,10 +68,10 @@ namespace Scellecs.Morpeh {
             this.archetypesLength    = 0;
             
             this.includedTypeIds = includedTypeIds;
-            this.includedTypeIdsLookup = new BitSet(includedTypeIds);
-            
             this.excludedTypeIds = excludedTypeIds;
-            this.excludedTypeIdsLookup = new BitSet(excludedTypeIds);
+
+            this.includedMask = GetMask(includedTypeIds);
+            this.excludedMask = GetMask(excludedTypeIds);
 
             this.id = this.world.freeFilterIDs.TryPop(out var freeID) ? freeID : this.world.filterCount;
             this.world.filterCount++;
@@ -143,18 +143,7 @@ namespace Scellecs.Morpeh {
                     this.excludedTypeIds = null;
                 }
 
-                var lookup = this.world.filtersLookup;
-                if (lookup.TryGetValue(incHash.GetValue(), out var excludeMap)) {
-                    if (excludeMap.TryGetValue(excHash.GetValue(), out _)) {
-                        excludeMap.Remove(excHash.GetValue(), out _);
-                    }
-                }
                 this.world.filterLookupFlat?.Remove(incHash.GetValue(), excHash.GetValue());
-
-                this.includedTypeIdsLookup?.Clear();
-                this.includedTypeIdsLookup = null;
-                this.excludedTypeIdsLookup?.Clear();
-                this.excludedTypeIdsLookup = null;
 
                 this.world.freeFilterIDs.Push(this.id);
                 this.world.filterCount--;
@@ -240,6 +229,26 @@ namespace Scellecs.Morpeh {
             return archetype != null && this.archetypeHashesMap.Has(archetype.hash.GetValue());
         }
         
+        private static ulong GetMask(int[] typeIds) {
+            var mask = 0UL;
+
+            for (int i = 0, length = typeIds.Length; i < length; i++) {
+                mask |= 1UL << (typeIds[i] & 63);
+            }
+
+            return mask;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal bool IsIncluded(int typeId) {
+            return (this.includedMask & (1UL << (typeId & 63))) != 0 && ArrayHelpers.ContainsSorted(this.includedTypeIds, typeId);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal bool IsExcluded(int typeId) {
+            return (this.excludedMask & (1UL << (typeId & 63))) != 0 && ArrayHelpers.ContainsSorted(this.excludedTypeIds, typeId);
+        }
+
         internal bool AddArchetypeIfMatches(Archetype archetype) {
             if (this.archetypeHashesMap.Has(archetype.hash.GetValue())) {
                 MLogger.LogTrace($"Archetype {archetype.hash} already in filter {this}");

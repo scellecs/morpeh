@@ -115,11 +115,9 @@ public class FilterDisposalTests {
             Assert.Contains(filter, filtersWith);
             Assert.Equal(filtersWith[0], filter);
 
-            var lookup = this.world.filtersLookup;
-            if (lookup.TryGetValue(filterBuilder.includeHash.GetValue(), out var excludeMap)) {
-                Assert.True(excludeMap.TryGetValue(filterBuilder.excludeHash.GetValue(), out var lfilter));
-                Assert.Equal(filter, lfilter);
-            }
+            var lookup = this.world.filterLookupFlat;
+            Assert.True(lookup.TryGet(filterBuilder.includeHash.GetValue(), filterBuilder.excludeHash.GetValue(), out var lfilter));
+            Assert.Equal(filter, lfilter);
         }
 
         filter.Dispose();
@@ -129,10 +127,8 @@ public class FilterDisposalTests {
             Assert.Empty(filtersWith);
             Assert.Null(filter.archetypes);
 
-            var lookup = this.world.filtersLookup;
-            if (lookup.TryGetValue(filterBuilder.includeHash.GetValue(), out var excludeMap)) {
-                Assert.False(excludeMap.TryGetValue(filterBuilder.excludeHash.GetValue(), out _));
-            }
+            var lookup = this.world.filterLookupFlat;
+            Assert.False(lookup.TryGet(filterBuilder.includeHash.GetValue(), filterBuilder.excludeHash.GetValue(), out _));
 
             Assert.Equal(0, world.filterCount);
             Assert.Equal(1, world.freeFilterIDs.length);
@@ -241,16 +237,12 @@ public class FilterDisposalTests {
             Assert.Contains(filter1, filtersWithout);
             Assert.Equal(filtersWithout[0], filter1);
 
-            var lookup = this.world.filtersLookup;
-            if (lookup.TryGetValue(incHash0.GetValue(), out var excludeMap0)) {
-                Assert.True(excludeMap0.TryGetValue(excHash0.GetValue(), out var lfilter0));
-                Assert.Equal(filter0, lfilter0);
-            }
+            var lookup = this.world.filterLookupFlat;
+            Assert.True(lookup.TryGet(incHash0.GetValue(), excHash0.GetValue(), out var lfilter0));
+            Assert.Equal(filter0, lfilter0);
 
-            if (lookup.TryGetValue(incHash1.GetValue(), out var excludeMap1)) {
-                Assert.True(excludeMap1.TryGetValue(excHash1.GetValue(), out var lfilter1));
-                Assert.Equal(filter1, lfilter1);
-            }
+            Assert.True(lookup.TryGet(incHash1.GetValue(), excHash1.GetValue(), out var lfilter1));
+            Assert.Equal(filter1, lfilter1);
         }
 
         filter0.Dispose();
@@ -266,15 +258,11 @@ public class FilterDisposalTests {
             Assert.Contains(filter1, filtersWithout);
             Assert.Equal(filtersWithout[0], filter1);
 
-            var lookup = this.world.filtersLookup;
-            if (lookup.TryGetValue(incHash0.GetValue(), out var excludeMap0)) {
-                Assert.False(excludeMap0.TryGetValue(excHash0.GetValue(), out _));
-            }
+            var lookup = this.world.filterLookupFlat;
+            Assert.False(lookup.TryGet(incHash0.GetValue(), excHash0.GetValue(), out _));
 
-            if (lookup.TryGetValue(incHash1.GetValue(), out var excludeMap1)) {
-                Assert.True(excludeMap1.TryGetValue(excHash1.GetValue(), out var lfilter1));
-                Assert.Equal(filter1, lfilter1);
-            }
+            Assert.True(lookup.TryGet(incHash1.GetValue(), excHash1.GetValue(), out var lfilter1));
+            Assert.Equal(filter1, lfilter1);
 
             Assert.Equal(1, world.filterCount);
             Assert.Equal(1, world.freeFilterIDs.length);
@@ -331,16 +319,12 @@ public class FilterDisposalTests {
             Assert.Contains(filter1, filtersWith2);
             Assert.Equal(filtersWith2[0], filter1);
 
-            var lookup = this.world.filtersLookup;
-            if (lookup.TryGetValue(filterBuilder0.includeHash.GetValue(), out var excludeMap0)) {
-                Assert.True(excludeMap0.TryGetValue(filterBuilder0.excludeHash.GetValue(), out var lfilter0));
-                Assert.Equal(filter0, lfilter0);
-            }
+            var lookup = this.world.filterLookupFlat;
+            Assert.True(lookup.TryGet(filterBuilder0.includeHash.GetValue(), filterBuilder0.excludeHash.GetValue(), out var lfilter0));
+            Assert.Equal(filter0, lfilter0);
 
-            if (lookup.TryGetValue(filterBuilder1.includeHash.GetValue(), out var excludeMap1)) {
-                Assert.True(excludeMap1.TryGetValue(filterBuilder1.excludeHash.GetValue(), out var lfilter1));
-                Assert.Equal(filter1, lfilter1);
-            }
+            Assert.True(lookup.TryGet(filterBuilder1.includeHash.GetValue(), filterBuilder1.excludeHash.GetValue(), out var lfilter1));
+            Assert.Equal(filter1, lfilter1);
         }
 
         filter0.Dispose();
@@ -356,15 +340,11 @@ public class FilterDisposalTests {
             Assert.Contains(filter1, filtersWith2);
             Assert.Equal(filtersWith2[0], filter1);
 
-            var lookup = this.world.filtersLookup;
-            if (lookup.TryGetValue(filterBuilder0.includeHash.GetValue(), out var excludeMap0)) {
-                Assert.False(excludeMap0.TryGetValue(filterBuilder0.excludeHash.GetValue(), out _));
-            }
+            var lookup = this.world.filterLookupFlat;
+            Assert.False(lookup.TryGet(filterBuilder0.includeHash.GetValue(), filterBuilder0.excludeHash.GetValue(), out _));
 
-            if (lookup.TryGetValue(filterBuilder1.includeHash.GetValue(), out var excludeMap1)) {
-                Assert.True(excludeMap1.TryGetValue(filterBuilder1.excludeHash.GetValue(), out var lfilter1));
-                Assert.Equal(filter1, lfilter1);
-            }
+            Assert.True(lookup.TryGet(filterBuilder1.includeHash.GetValue(), filterBuilder1.excludeHash.GetValue(), out var lfilter1));
+            Assert.Equal(filter1, lfilter1);
 
             Assert.Equal(1, world.filterCount);
             Assert.Equal(1, world.freeFilterIDs.length);
@@ -561,20 +541,14 @@ public class FilterDisposalTests {
         Assert.DoesNotContain(filter1, filtersWith0);
         Assert.DoesNotContain(filter1, filtersWith2);
 
-        var lookup = this.world.filtersLookup;
-        if (lookup.TryGetValue(filterBuilder0.includeHash.GetValue(), out var excludeMap0)) {
-            Assert.True(excludeMap0.TryGetValue(filterBuilder0.excludeHash.GetValue(), out var lfilter0));
-            Assert.Equal(filter0, lfilter0);
-        }
+        var lookup = this.world.filterLookupFlat;
+        Assert.True(lookup.TryGet(filterBuilder0.includeHash.GetValue(), filterBuilder0.excludeHash.GetValue(), out var lfilter0));
+        Assert.Equal(filter0, lfilter0);
 
-        if (lookup.TryGetValue(filterBuilder1.includeHash.GetValue(), out var excludeMap1)) {
-            Assert.False(excludeMap1.TryGetValue(filterBuilder1.excludeHash.GetValue(), out _)); 
-        }
+        Assert.False(lookup.TryGet(filterBuilder1.includeHash.GetValue(), filterBuilder1.excludeHash.GetValue(), out _));
 
-        if (lookup.TryGetValue(filterBuilder2.includeHash.GetValue(), out var excludeMap2)) {
-            Assert.True(excludeMap2.TryGetValue(filterBuilder2.excludeHash.GetValue(), out var lfilter2));
-            Assert.Equal(filter2, lfilter2);
-        }
+        Assert.True(lookup.TryGet(filterBuilder2.includeHash.GetValue(), filterBuilder2.excludeHash.GetValue(), out var lfilter2));
+        Assert.Equal(filter2, lfilter2);
 
         Assert.Equal(2, world.filterCount);
         Assert.Equal(1, world.freeFilterIDs.length);

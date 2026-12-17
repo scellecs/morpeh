@@ -164,4 +164,17 @@ public class ArrayHelpersTests(ITestOutputHelper output) {
             Assert.Equal(-1, index);
         }
     }
+
+    [Fact]
+    public void ContainsSorted_MatchesLinearSearch() {
+        var random = new Random(17);
+        
+        for (var length = 0; length <= 70; length++) {
+            var array = Enumerable.Range(1, 300).OrderBy(_ => random.Next()).Take(length).OrderBy(x => x).ToArray();
+            
+            for (var value = -1; value <= 302; value++) {
+                Assert.Equal(Array.IndexOf(array, value) >= 0, ArrayHelpers.ContainsSorted(array, value));
+            }
+        }
+    }
 }
