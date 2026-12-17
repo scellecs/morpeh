@@ -144,14 +144,12 @@
                     sb.AppendLine().AppendLine();
                     for (int i = 0, length = provider.StashRequirements.Length; i < length; i++) {
                         var stash = provider.StashRequirements[i];
-                        
-                        var variation = options.EnableStashSpecialization ? stash.StashVariation : StashVariation.Data;
+
                         sb.AppendIndent(indent).Append("private ");
-                        MorpehComponentHelpersSemantic.AppendStashSpecializationType(sb, variation, stash.MetadataClassName)
-                            .Append(' ').Append(INCLUDE_STASH_BACKING_FIELD_PREFIX).Append(stash.FieldName).AppendLine(";");
+                        MorpehComponentHelpersSemantic.AppendStashSpecializationType(sb, stash, options.EnableStashSpecialization).Append(' ').Append(INCLUDE_STASH_BACKING_FIELD_PREFIX).Append(stash.FieldName).AppendLine(";");
                         sb.AppendIndent(indent).Append("private ");
-                        MorpehComponentHelpersSemantic.AppendStashSpecializationType(sb, variation, stash.MetadataClassName)
-                            .Append(' ').Append(stash.FieldName).Append(" => this.").Append(INCLUDE_STASH_BACKING_FIELD_PREFIX).Append(stash.FieldName).Append(" ??= ").Append(stash.MetadataClassName).AppendLine(".GetStash(World.Default);");
+                        MorpehComponentHelpersSemantic.AppendStashSpecializationType(sb, stash, options.EnableStashSpecialization).Append(' ').Append(stash.FieldName).Append(" => this.").Append(INCLUDE_STASH_BACKING_FIELD_PREFIX).Append(stash.FieldName).Append(" ??= ");
+                        MorpehComponentHelpersSemantic.AppendGetStash(sb, stash, "World.Default").AppendLine(";");
                     }
                 }
                 
