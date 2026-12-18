@@ -54,16 +54,7 @@
 
 
             using (indent.Scope()) {
-                if (initializer.StashRequirements.Length > 0) {
-                    sb.AppendLine();
-                    for (int i = 0, length = initializer.StashRequirements.Length; i < length; i++) {
-                        var stash = initializer.StashRequirements[i];
-                        var stashVariation = options.EnableStashSpecialization ? stash.StashVariation : StashVariation.Data;
-                        sb.AppendIndent(indent).Append("private readonly ");
-                        MorpehComponentHelpersSemantic.AppendStashSpecializationType(sb, stashVariation, stash.MetadataClassName)
-                            .Append(' ').Append(stash.FieldName).AppendLine(";");
-                    }
-                }
+                MorpehComponentHelpersSemantic.AppendStashFields(sb, indent, initializer.StashRequirements, isReadonly: true, options.EnableStashSpecialization);
 
                 if (!initializer.HasWorldProperty) {
                     sb.AppendLine();
@@ -86,10 +77,7 @@
                     using (MorpehSyntax.ScopedProfile(sb, profilerMarker, "Constructor", indent, isUnityProfiler: options.IsUnityProfiler)) {
                         sb.AppendIndent(indent).AppendLine("World = world;");
 
-                        for (int i = 0, length = initializer.StashRequirements.Length; i < length; i++) {
-                            var stash = initializer.StashRequirements[i];
-                            sb.AppendIndent(indent).Append(stash.FieldName).Append(" = ").Append(stash.MetadataClassName).AppendLine(".GetStash(world);");
-                        }
+                        MorpehComponentHelpersSemantic.AppendStashAssignments(sb, indent, initializer.StashRequirements, "world");
                     }
                 }
 

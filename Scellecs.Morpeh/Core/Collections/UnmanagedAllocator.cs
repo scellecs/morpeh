@@ -1,3 +1,6 @@
+#if ENABLE_MONO || ENABLE_IL2CPP
+#define MORPEH_UNITY
+#endif
 #if !NET5_0_OR_GREATER
 namespace Scellecs.Morpeh.Collections {
     using System;
@@ -159,21 +162,11 @@ namespace Scellecs.Morpeh.Collections {
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal static void ZeroMemory(byte* ptr, int byteSize) {
-            var ulongCount = byteSize >> 3;
-            var u = (ulong*)ptr;
-
-            for (var i = 0; i < ulongCount; i++) {
-                u[i] = 0UL;
-            }
-
-            var rem = byteSize & 7;
-            if (rem != 0) {
-                var tail = ptr + (ulongCount << 3);
-
-                for (var i = 0; i < rem; i++) {
-                    tail[i] = 0;
-                }
-            }
+#if MORPEH_UNITY
+            Unity.Collections.LowLevel.Unsafe.UnsafeUtility.MemClear(ptr, byteSize);
+#else
+            new Span<byte>(ptr, byteSize).Clear();
+#endif
         }
     }
 }

@@ -67,16 +67,32 @@
                 }
             }
 
-            return CreateStashSlow<T>(world, capacity);
+            var stash = new Stash<T>(world, ComponentId<T>.info, capacity);
+            world.AddStash(id, stash);
+            return stash;
         }
 
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        private static Stash<T> CreateStashSlow<T>(World world, int capacity) where T : struct, IDataComponent {
-            var info = ComponentId<T>.info;
-            world.EnsureStashCapacity(info.id);
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        [PublicAPI]
+        [UnityEngine.Scripting.Preserve]
+        public static UnmanagedStash<T> GetUnmanagedStash<T>(this World world, int capacity = -1) where T : unmanaged, IUnmanagedDataComponent {
+            world.ThreadSafetyCheck();
 
-            var stash = new Stash<T>(world, info, capacity);
-            world.stashes[info.id] = stash;
+            var id = ComponentId<T>.id;
+            var stashes = world.stashes;
+            if ((uint)id < (uint)stashes.Length) {
+                var candidate = stashes[id];
+                if (candidate != null) {
+                    if (candidate is UnmanagedStash<T> typeStash) {
+                        return typeStash;
+                    }
+
+                    ThrowMismatchStash(candidate);
+                }
+            }
+
+            var stash = new UnmanagedStash<T>(world, ComponentId<T>.info, capacity);
+            world.AddStash(id, stash);
             return stash;
         }
 
@@ -109,20 +125,42 @@
                 }
             }
 
-            return CreateDisposableStashSlow<T>(world, capacity, disposeAt, disposeAll);
+            var stash = new DisposableStash<T>(world, ComponentId<T>.info, capacity, disposeAt, disposeAll);
+            world.AddStash(id, stash);
+            return stash;
         }
 
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        private static DisposableStash<T> CreateDisposableStashSlow<T>(
-            World world,
-            int capacity,
-            DisposableStashDisposeAt disposeAt,
-            DisposableStashDisposeAll disposeAll) where T : struct, IDisposableComponent {
-            var info = ComponentId<T>.info;
-            world.EnsureStashCapacity(info.id);
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        [PublicAPI]
+        [UnityEngine.Scripting.Preserve]
+        public static UnmanagedDisposableStash<T> GetUnmanagedDisposableStash<T>(
+            this World world,
+            int capacity = -1,
+            UnmanagedDisposableStashDispose<T> dispose = null,
+            UnmanagedDisposableStashDisposeAll<T> disposeAll = null) where T : unmanaged, IUnmanagedDisposableComponent {
+            world.ThreadSafetyCheck();
 
-            var stash = new DisposableStash<T>(world, info, capacity, disposeAt, disposeAll);
-            world.stashes[info.id] = stash;
+            var id = ComponentId<T>.id;
+            var stashes = world.stashes;
+            if ((uint)id < (uint)stashes.Length) {
+                var candidate = stashes[id];
+                if (candidate != null) {
+                    if (candidate is UnmanagedDisposableStash<T> typeStash) {
+                        if (typeStash.dispose == null && dispose != null) {
+                            typeStash.dispose = dispose;
+                        }
+                        if (typeStash.disposeAll == null && disposeAll != null) {
+                            typeStash.disposeAll = disposeAll;
+                        }
+                        return typeStash;
+                    }
+
+                    ThrowMismatchStash(candidate);
+                }
+            }
+
+            var stash = new UnmanagedDisposableStash<T>(world, ComponentId<T>.info, capacity, dispose, disposeAll);
+            world.AddStash(id, stash);
             return stash;
         }
 
@@ -145,7 +183,7 @@
                 }
             }
 
-            return CreateTagStashSlow<T>(world, capacity);
+            return CreateTagStashSlow(world, typeof(T), ComponentId<T>.info, capacity);
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -154,13 +192,16 @@
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static TagStash CreateTagStashSlow<T>(World world, int capacity) where T : struct, ITagComponent {
-            var info = ComponentId<T>.info;
-            world.EnsureStashCapacity(info.id);
-
-            var stash = new TagStash(world, typeof(T), info, capacity);
-            world.stashes[info.id] = stash;
+        private static TagStash CreateTagStashSlow(World world, Type type, TypeInfo info, int capacity) {
+            var stash = new TagStash(world, type, info, capacity);
+            world.AddStash(info.id, stash);
             return stash;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void AddStash(this World world, int id, IStash stash) {
+            world.EnsureStashCapacity(id);
+            world.stashes[id] = stash;
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]

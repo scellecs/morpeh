@@ -4,6 +4,7 @@
     using NonSemantic;
     using Utils.Caches;
     using Utils.Collections;
+    using Utils.NonSemantic;
     using Utils.Pools;
 
     public static class MorpehComponentHelpersSemantic {
@@ -14,6 +15,12 @@
                 }
                 case StashVariation.Disposable: {
                     return StringBuilderPool.Get().Append("Scellecs.Morpeh.DisposableStash<").Append(componentDecl).Append('>').ToStringAndReturn();
+                }
+                case StashVariation.UnmanagedData: {
+                    return StringBuilderPool.Get().Append("Scellecs.Morpeh.UnmanagedStash<").Append(componentDecl).Append('>').ToStringAndReturn();
+                }
+                case StashVariation.UnmanagedDisposable: {
+                    return StringBuilderPool.Get().Append("Scellecs.Morpeh.UnmanagedDisposableStash<").Append(componentDecl).Append('>').ToStringAndReturn();
                 }
                 default: {
                     return StringBuilderPool.Get().Append("Scellecs.Morpeh.Stash<").Append(componentDecl).Append('>').ToStringAndReturn();
@@ -29,9 +36,56 @@
                 case StashVariation.Disposable: {
                     return sb.Append("Scellecs.Morpeh.DisposableStash<").Append(componentDecl).Append('>');
                 }
+                case StashVariation.UnmanagedData: {
+                    return sb.Append("Scellecs.Morpeh.UnmanagedStash<").Append(componentDecl).Append('>');
+                }
+                case StashVariation.UnmanagedDisposable: {
+                    return sb.Append("Scellecs.Morpeh.UnmanagedDisposableStash<").Append(componentDecl).Append('>');
+                }
                 default: {
                     return sb.Append("Scellecs.Morpeh.Stash<").Append(componentDecl).Append('>');
                 }
+            }
+        }
+
+        public static StringBuilder AppendStashSpecializationType(StringBuilder sb, in StashRequirement stash, bool enableSpecialization) {
+            return AppendStashSpecializationType(sb, enableSpecialization ? stash.StashVariation : StashVariation.Data, stash.MetadataClassName);
+        }
+
+        public static StringBuilder AppendGetStash(StringBuilder sb, in StashRequirement stash, string world) {
+            return sb.Append(stash.MetadataClassName).Append(".GetStash(").Append(world).Append(')');
+        }
+
+        public static void AppendStashFields(StringBuilder sb, IndentSource indent, in EquatableArray<StashRequirement> stashes, bool isReadonly, bool enableSpecialization) {
+            if (stashes.Length == 0) {
+                return;
+            }
+
+            sb.AppendLine();
+            for (int i = 0, length = stashes.Length; i < length; i++) {
+                sb.AppendIndent(indent).Append(GetFieldAccess(stashes[i])).Append(isReadonly ? " readonly " : " ");
+                AppendStashSpecializationType(sb, stashes[i], enableSpecialization).Append(' ').Append(stashes[i].FieldName).AppendLine(";");
+            }
+        }
+
+        private static string GetFieldAccess(in StashRequirement stash) {
+            switch (stash.ComponentAccessibility) {
+                case Accessibility.Public: {
+                    return "protected";
+                }
+                case Accessibility.Internal: {
+                    return "private protected";
+                }
+                default: {
+                    return "private";
+                }
+            }
+        }
+
+        public static void AppendStashAssignments(StringBuilder sb, IndentSource indent, in EquatableArray<StashRequirement> stashes, string world) {
+            for (int i = 0, length = stashes.Length; i < length; i++) {
+                sb.AppendIndent(indent).Append(stashes[i].FieldName).Append(" = ");
+                AppendGetStash(sb, stashes[i], world).AppendLine(";");
             }
         }
 
@@ -42,6 +96,12 @@
                 }
                 case StashVariation.Disposable: {
                     return StringBuilderPool.Get().Append("GetDisposableStash<").Append(componentDecl).Append('>').ToStringAndReturn();
+                }
+                case StashVariation.UnmanagedData: {
+                    return StringBuilderPool.Get().Append("GetUnmanagedStash<").Append(componentDecl).Append('>').ToStringAndReturn();
+                }
+                case StashVariation.UnmanagedDisposable: {
+                    return StringBuilderPool.Get().Append("GetUnmanagedDisposableStash<").Append(componentDecl).Append('>').ToStringAndReturn();
                 }
                 default: {
                     return StringBuilderPool.Get().Append("GetStash<").Append(componentDecl).Append('>').ToStringAndReturn();
@@ -57,6 +117,12 @@
                 case StashVariation.Disposable: {
                     return sb.Append("GetDisposableStash<").Append(componentDecl).Append('>');
                 }
+                case StashVariation.UnmanagedData: {
+                    return sb.Append("GetUnmanagedStash<").Append(componentDecl).Append('>');
+                }
+                case StashVariation.UnmanagedDisposable: {
+                    return sb.Append("GetUnmanagedDisposableStash<").Append(componentDecl).Append('>');
+                }
                 default: {
                     return sb.Append("GetStash<").Append(componentDecl).Append('>');
                 }
@@ -67,6 +133,8 @@
             return variation switch {
                 StashVariation.Tag => "Scellecs.Morpeh.ITagComponent",
                 StashVariation.Disposable => "Scellecs.Morpeh.IDisposableComponent",
+                StashVariation.UnmanagedData => "Scellecs.Morpeh.IUnmanagedDataComponent",
+                StashVariation.UnmanagedDisposable => "Scellecs.Morpeh.IUnmanagedDisposableComponent",
                 _ => "Scellecs.Morpeh.IDataComponent"
             };
         }
@@ -121,19 +189,13 @@
                 var member = members[i];
                 var kind = member.Kind;
                 if (kind is SymbolKind.Field or SymbolKind.Property) {
-                    if (!member.IsStatic) {
-                        hasInstanceFieldOrProperty = true;
-                        if (hasParameterlessDispose) {
-                            return StashVariation.Disposable;
-                        }
-                    }
-                } else if (kind == SymbolKind.Method && !hasParameterlessDispose) {
-                    if (member.Name == "Dispose" && member is IMethodSymbol { Parameters.Length: 0 }) {
-                        hasParameterlessDispose = true;
-                        if (hasInstanceFieldOrProperty) {
-                            return StashVariation.Disposable;
-                        }
-                    }
+                    hasInstanceFieldOrProperty |= !member.IsStatic;
+                } else if (kind == SymbolKind.Method) {
+                    hasParameterlessDispose |= member.Name == "Dispose" && member is IMethodSymbol { Parameters.Length: 0 };
+                }
+
+                if (hasInstanceFieldOrProperty && hasParameterlessDispose) {
+                    break;
                 }
             }
 
@@ -141,10 +203,38 @@
                 return StashVariation.Tag;
             }
 
+            // Component<int> can be unmanaged while Component<T> is not, and the stash type comes from the declaration.
+            if (typeSymbol.OriginalDefinition.IsUnmanagedType) {
+                return hasParameterlessDispose ? StashVariation.UnmanagedDisposable : StashVariation.UnmanagedData;
+            }
+
             return hasParameterlessDispose ? StashVariation.Disposable : StashVariation.Data;
         }
 
-        public static EquatableArray<StashRequirement> GetStashRequirements(INamedTypeSymbol typeDeclaration) {
+        internal static bool IsMorpehRootNamespace(INamespaceSymbol? ns) {
+            return ns is {
+                Name: "Morpeh",
+                ContainingNamespace: {
+                    Name: "Scellecs",
+                    ContainingNamespace.IsGlobalNamespace: true
+                }
+            };
+        }
+
+        internal static bool IsMorpehProvidersNamespace(INamespaceSymbol? ns) {
+            return ns is {
+                Name: "Providers",
+                ContainingNamespace: {
+                    Name: "Morpeh",
+                    ContainingNamespace: {
+                        Name: "Scellecs",
+                        ContainingNamespace.IsGlobalNamespace: true
+                    }
+                }
+            };
+        }
+
+        public static EquatableArray<StashRequirement> GetStashRequirements(INamedTypeSymbol typeDeclaration, bool isInheritable) {
             var attributes = typeDeclaration.GetAttributes();
             if (attributes.Length == 0) {
                 return default;
@@ -190,10 +280,51 @@
                 stashes.Add(new StashRequirement(
                     FieldName: fieldName,
                     MetadataClassName: componentTypeSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                    StashVariation: GetStashVariation(componentTypeSymbol)));
+                    StashVariation: GetStashVariation(componentTypeSymbol),
+                    ComponentAccessibility: isInheritable ? GetEffectiveAccessibility(componentTypeSymbol) : Accessibility.NotApplicable));
             }
 
             return new EquatableArray<StashRequirement>(stashes);
+        }
+
+        private static Accessibility GetEffectiveAccessibility(INamedTypeSymbol typeSymbol) {
+            var accessibility = Accessibility.Public;
+
+            for (var currentSymbol = typeSymbol; currentSymbol != null; currentSymbol = currentSymbol.ContainingType) {
+                switch (currentSymbol.DeclaredAccessibility) {
+                    case Accessibility.Public: {
+                        break;
+                    }
+                    case Accessibility.Internal:
+                    case Accessibility.ProtectedOrInternal: {
+                        accessibility = Accessibility.Internal;
+                        break;
+                    }
+                    default: {
+                        return Accessibility.Private;
+                    }
+                }
+
+                var typeArguments = currentSymbol.TypeArguments;
+
+                for (int i = 0, length = typeArguments.Length; i < length; i++) {
+                    if (typeArguments[i] is not INamedTypeSymbol typeArgument) {
+                        continue;
+                    }
+
+                    switch (GetEffectiveAccessibility(typeArgument)) {
+                        case Accessibility.Private: {
+                            return Accessibility.Private;
+                        }
+                        case Accessibility.Internal: {
+                            accessibility = Accessibility.Internal;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            return accessibility;
         }
 
         private readonly struct RecursiveGenericWalker {

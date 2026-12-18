@@ -217,16 +217,6 @@
         private Filter BuildSlow(long incVal, long excVal) {
             var filter = this.CompleteBuild();
             this.world.filterLookupFlat.Add(incVal, excVal, filter);
-
-            var lookup = this.world.filtersLookup;
-            if (lookup.TryGetValue(incVal, out var excludeMap)) {
-                excludeMap.Add(excVal, filter, out _);
-            } else {
-                var newMap = new LongHashMap<Filter>();
-                newMap.Add(excVal, filter, out _);
-                lookup.Add(incVal, newMap, out _);
-            }
-
             return filter;
         }
 
@@ -241,7 +231,7 @@
             }
 
             var withoutCount = ctx.withoutCount;
-            var excludedTypeIds = new int[withoutCount];
+            var excludedTypeIds = withoutCount > 0 ? new int[withoutCount] : Array.Empty<int>();
             if (withoutCount > 0) {
                 Array.Copy(ctx.without, 0, excludedTypeIds, 0, withoutCount);
                 Array.Sort(excludedTypeIds);

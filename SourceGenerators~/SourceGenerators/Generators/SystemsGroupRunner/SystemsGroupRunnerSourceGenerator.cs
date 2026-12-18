@@ -63,6 +63,7 @@
                         sb.AppendIndent(indent).AppendLine("if (injectionTable == null) {");
                         using (indent.Scope()) {
                             sb.AppendIndent(indent).AppendLine("injectionTable = new Scellecs.Morpeh.InjectionTable();");
+                            sb.AppendIndent(indent).AppendLine("injectionTable.Register(world);");
                         }
                         sb.AppendIndent(indent).AppendLine("}");
                         

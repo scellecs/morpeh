@@ -4,5 +4,7 @@ namespace Scellecs.Morpeh {
         Tag,
         Disposable,
         Data,
+        UnmanagedData,
+        UnmanagedDisposable,
     }
 }

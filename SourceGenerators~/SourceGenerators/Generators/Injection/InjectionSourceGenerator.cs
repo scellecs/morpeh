@@ -1,6 +1,8 @@
 ﻿namespace SourceGenerators.Generators.Injection {
     using System;
     using Microsoft.CodeAnalysis;
+    using MorpehHelpers.Semantic;
+    using Options;
     using Utils.Collections;
     using Utils.Logging;
     using Utils.NonSemantic;
@@ -8,9 +10,9 @@
     using Utils.Semantic;
 
     public static class InjectionSourceGenerator {
-        public static void Generate(SourceProductionContext spc, in InjectionToGenerate injection, in EquatableGenericResolverMap genericResolvers) {
+        public static void Generate(SourceProductionContext spc, in InjectionToGenerate injection, in EquatableGenericResolverMap genericResolvers, in PreprocessorOptionsData options) {
             try {
-                var source = Generate(injection, genericResolvers);
+                var source = Generate(injection, genericResolvers, options);
                 var hintName = HintNameHelper.Build(injection.TypeNamespace, injection.Hierarchy, injection.TypeName, injection.GenericParams, "injection");
                 spc.AddSource(hintName, source);
 
@@ -20,7 +22,7 @@
             }
         }
         
-        public static string Generate(in InjectionToGenerate injection, in EquatableGenericResolverMap genericResolvers) {
+        public static string Generate(in InjectionToGenerate injection, in EquatableGenericResolverMap genericResolvers, in PreprocessorOptionsData options) {
             var sb     = StringBuilderPool.Get();
             var indent = IndentSourcePool.Get();
             
@@ -46,6 +48,8 @@
                 .AppendLine(" {");
 
             using (indent.Scope()) {
+                MorpehComponentHelpersSemantic.AppendStashFields(sb, indent, injection.StashRequirements, isReadonly: false, options.EnableStashSpecialization);
+
                 sb.AppendIndent(indent).AppendLine(injection.HasInjectionsInParents
                     ? "public override void Inject(Scellecs.Morpeh.InjectionTable injectionTable) {"
                     : injection.IsSealed
@@ -80,6 +84,11 @@
                                 .Append(field.TypeName)
                                 .AppendLine("));");
                         }
+                    }
+
+                    if (injection.StashRequirements.Length > 0) {
+                        sb.AppendIndent(indent).AppendLine("var __world = injectionTable.Get<Scellecs.Morpeh.World>();");
+                        MorpehComponentHelpersSemantic.AppendStashAssignments(sb, indent, injection.StashRequirements, "__world");
                     }
                 }
 

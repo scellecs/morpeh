@@ -51,10 +51,6 @@
 
                 var typeAttributes = fieldType.GetAttributes();
                 var fieldKind = SystemsGroupFieldKind.Constructible;
-                var isInjectable = false;
-#if MORPEH_SOURCEGEN_INJECTABLE_SCAN_SLOW
-                isInjectable = IsInjectable(fieldType);
-#endif
 
                 for (int j = 0, jlength = typeAttributes.Length; j < jlength; j++) {
                     var attributeName = typeAttributes[j].AttributeClass?.Name;
@@ -68,12 +64,6 @@
                             fieldKind = SystemsGroupFieldKind.Initializer;
                             break;
                         }
-#if !MORPEH_SOURCEGEN_INJECTABLE_SCAN_SLOW
-                        case MorpehAttributes.INJECTABLE_NAME: {
-                            isInjectable = true;
-                            break;
-                        }
-#endif
                     }
                 }
 
@@ -86,7 +76,7 @@
                     TypeName: fieldTypeName,
                     RegisterAs: registerAs,
                     FieldKind: fieldKind,
-                    IsInjectable: isInjectable));
+                    IsInjectable: InjectionPipeline.HasInjectionsInHierarchy(fieldType)));
             }
 
             var generateUpdateMethod = false;
@@ -196,33 +186,5 @@
                 Visibility: typeSymbol.DeclaredAccessibility,
                 GenerateUpdateMethod: generateUpdateMethod);
         }
-
-#if MORPEH_SOURCEGEN_INJECTABLE_SCAN_SLOW
-        private static bool IsInjectable(ITypeSymbol typeSymbol) {
-            var currentSymbol = typeSymbol;
-
-            while (currentSymbol is { TypeKind: TypeKind.Class } && currentSymbol.SpecialType != SpecialType.System_Object) {
-                var members = currentSymbol.GetMembers();
-
-                for (int i = 0, length = members.Length; i < length; i++) {
-                    if (members[i] is not IFieldSymbol fieldSymbol || fieldSymbol.IsStatic) {
-                        continue;
-                    }
-
-                    var attributes = fieldSymbol.GetAttributes();
-
-                    for (int j = 0, attributesLength = attributes.Length; j < attributesLength; j++) {
-                        if (attributes[j].AttributeClass?.Name == MorpehAttributes.INJECTABLE_NAME) {
-                            return true;
-                        }
-                    }
-                }
-
-                currentSymbol = currentSymbol.BaseType;
-            }
-
-            return false;
-        }
-#endif
     }
 }

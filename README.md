@@ -752,9 +752,10 @@ will be called on the `PlayerView` component.
 > Supported only in Unity. Subjected to further improvements and modifications.
 
 You can convert `Filter` to `NativeFilter` which allows you to do component-based manipulations inside a Job.  
-Conversion of `Stash<T>` to `NativeStash<TNative>` allows you to operate on components based on entity ids.  
+Conversion of `UnmanagedStash<T>` or `UnmanagedDisposableStash<T>` to `NativeStash<TNative>` allows you to operate on components based on entity ids.  
 
 Current limitations:
+* Only components without managed references can be used: they are stored in native memory. `Stash<T>` has no `AsNative()`.
 * `NativeFilter` and `NativeStash` and their contents should never be re-used outside of single system tick.
 * `NativeFilter` and `NativeStash` cannot be used in-between `World.Commit()` calls inside Morpeh.
 
@@ -762,7 +763,7 @@ Example job scheduling:
 ```c#  
 public sealed class SomeSystem : ISystem {
     private Filter filter;
-    private Stash<HealthComponent> stash;
+    private UnmanagedStash<HealthComponent> stash;
     ...
     public void OnUpdate(float deltaTime) {
         var nativeFilter = this.filter.AsNative();
@@ -811,7 +812,7 @@ Example scheduling:
 ```c#  
 public sealed class SomeSystem : ISystem {
     private Filter filter;
-    private Stash<HealthComponent> stash;
+    private UnmanagedStash<HealthComponent> stash;
     ...
     public void OnUpdate(float deltaTime) {
         var nativeFilter = this.filter.AsNative();

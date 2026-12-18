@@ -55,7 +55,6 @@ namespace Scellecs.Morpeh {
         [PublicAPI]
         public Unity.Jobs.JobHandle JobHandle;
 #endif
-        internal LongHashMap<LongHashMap<Filter>> filtersLookup;
         internal FilterLookupMap filterLookupFlat;
         internal FilterBuilder.Context[] filterBuilderPool;
         internal int filterBuilderPoolLength;
@@ -140,7 +139,6 @@ namespace Scellecs.Morpeh {
         private World() {
             this.threadIdLock = System.Threading.Thread.CurrentThread.ManagedThreadId;
 
-            this.filtersLookup = new LongHashMap<LongHashMap<Filter>>();
             this.filterLookupFlat = new FilterLookupMap(16);
             this.filterBuilderPool = new FilterBuilder.Context[2];
             this.filterBuilderPool[0] = FilterBuilder.Context.CreateDefault();
@@ -167,7 +165,6 @@ namespace Scellecs.Morpeh {
             this.freeEntityIDs = null;
             
             this.filterCount = 0;            
-            this.filtersLookup = null;
             this.filterLookupFlat = null;
             this.filterBuilderPool = null;
             this.filterBuilderPoolLength = 0;

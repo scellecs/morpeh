@@ -6,8 +6,10 @@ namespace SourceGenerators.Generators.Pipelines {
     using Components;
     using Injection;
     using Microsoft.CodeAnalysis;
+    using Microsoft.CodeAnalysis.CSharp;
     using Microsoft.CodeAnalysis.CSharp.Syntax;
     using MorpehHelpers.NonSemantic;
+    using MorpehHelpers.Semantic;
     using Options;
     using Systems;
     using SystemsGroup;
@@ -78,7 +80,8 @@ namespace SourceGenerators.Generators.Pipelines {
 
             var genericInjectionFiles = extractedFiles
                 .Where(static file => file != null && file.HasGenericInjections)
-                .Combine(genericResolvers);
+                .Combine(genericResolvers)
+                .Combine(options);
 
             context.RegisterSourceOutput(optionsOnlyFiles, static (spc, pair) => {
                 var items = pair.Left!.Items;
@@ -103,7 +106,7 @@ namespace SourceGenerators.Generators.Pipelines {
                     }
 
                     if (item.Injection.HasValue && !item.HasGenericInjection) {
-                        InjectionSourceGenerator.Generate(spc, item.Injection.Value, EquatableGenericResolverMap.Empty);
+                        InjectionSourceGenerator.Generate(spc, item.Injection.Value, EquatableGenericResolverMap.Empty, opts);
                     }
                 }
             });
@@ -133,13 +136,14 @@ namespace SourceGenerators.Generators.Pipelines {
             });
 
             context.RegisterSourceOutput(genericInjectionFiles, static (spc, pair) => {
-                var items = pair.Left!.Items;
-                var resolvers = pair.Right;
+                var items = pair.Left.Left!.Items;
+                var resolvers = pair.Left.Right;
+                var opts = pair.Right;
 
                 for (int i = 0, length = items.Length; i < length; i++) {
                     var item = items[i];
                     if (item.Injection.HasValue && item.HasGenericInjection) {
-                        InjectionSourceGenerator.Generate(spc, item.Injection.Value, resolvers);
+                        InjectionSourceGenerator.Generate(spc, item.Injection.Value, resolvers, opts);
                     }
                 }
             });
@@ -211,20 +215,55 @@ namespace SourceGenerators.Generators.Pipelines {
             }
 
 #if MORPEH_SOURCEGEN_INJECTABLE_SCAN_SLOW
-            if (isClass) {
-                var members = typeDecl.Members;
-
-                for (int i = 0, length = members.Count; i < length; i++) {
-                    var member = members[i];
-                    if (member is FieldDeclarationSyntax { AttributeLists.Count: > 0 } or PropertyDeclarationSyntax { AttributeLists.Count: > 0 }) {
-                        return true;
-                    }
-                }
+            if (isClass && MayHaveInjectableMember(typeDecl, enclosingHasAlias)) {
+                return true;
             }
 #endif
 
             return false;
         }
+
+#if MORPEH_SOURCEGEN_INJECTABLE_SCAN_SLOW
+        private static bool MayHaveInjectableMember(TypeDeclarationSyntax typeDecl, bool enclosingHasAlias) {
+            var members = typeDecl.Members;
+
+            for (int i = 0, length = members.Count; i < length; i++) {
+                var member = members[i];
+                if (member is not (FieldDeclarationSyntax or PropertyDeclarationSyntax)) {
+                    continue;
+                }
+
+                var attrLists = member.AttributeLists;
+                if (attrLists.Count == 0) {
+                    continue;
+                }
+
+                if (CanHaveGlobalAlias(typeDecl)) {
+                    return true;
+                }
+
+                for (int j = 0, listCount = attrLists.Count; j < listCount; j++) {
+                    var attrs = attrLists[j].Attributes;
+
+                    for (int k = 0, attrCount = attrs.Count; k < attrCount; k++) {
+                        if (GetRightmostIdentifier(attrs[k].Name) is MorpehAttributes.INJECTABLE_SHORT_NAME or MorpehAttributes.INJECTABLE_NAME) {
+                            return true;
+                        }
+                    }
+                }
+
+                if (enclosingHasAlias && HasMatchingUsingAlias(typeDecl, attrLists)) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool CanHaveGlobalAlias(SyntaxNode node) {
+            return node.SyntaxTree.Options is CSharpParseOptions { LanguageVersion: >= LanguageVersion.CSharp10 };
+        }
+#endif
 
         private static void CollectCandidateTypes(SyntaxList<MemberDeclarationSyntax> members, bool enclosingHasAlias, List<TypeDeclarationSyntax> results) {
             for (int i = 0, length = members.Count; i < length; i++) {
@@ -275,6 +314,10 @@ namespace SourceGenerators.Generators.Pipelines {
                 case "EcsSystemsGroupRunnerAttribute":
                 case "Injectable":
                 case "InjectableAttribute":
+#if MORPEH_SOURCEGEN_INJECTABLE_SCAN_SLOW
+                case "IncludeStash":
+                case "IncludeStashAttribute":
+#endif
                 case "GenericInjectionResolver":
                 case "GenericInjectionResolverAttribute": {
                     return isClass;
@@ -427,7 +470,6 @@ namespace SourceGenerators.Generators.Pipelines {
             var initializerAttr = default(AttributeData);
             var groupAttr = default(AttributeData);
             var runnerAttr = default(AttributeData);
-            var injectableAttr = default(AttributeData);
             var sysMiddlewareAttr = default(AttributeData);
             var grpMiddlewareAttr = default(AttributeData);
             var genericResolverAttr = default(AttributeData);
@@ -447,7 +489,7 @@ namespace SourceGenerators.Generators.Pipelines {
                 var attrName = attrClass.Name;
                 var ns = attrClass.ContainingNamespace;
 
-                if (IsMorpehRootNamespace(ns)) {
+                if (MorpehComponentHelpersSemantic.IsMorpehRootNamespace(ns)) {
                     switch (attrName) {
                         case MorpehAttributes.COMPONENT_NAME: {
                             if (isStruct && componentAttr == null) {
@@ -479,12 +521,6 @@ namespace SourceGenerators.Generators.Pipelines {
                             }
                             break;
                         }
-                        case MorpehAttributes.INJECTABLE_NAME: {
-                            if (isClass && injectableAttr == null) {
-                                injectableAttr = attr;
-                            }
-                            break;
-                        }
                         case MorpehAttributes.SYSTEM_UPDATE_MIDDLEWARE_NAME: {
                             if (sysMiddlewareAttr == null) {
                                 sysMiddlewareAttr = attr;
@@ -504,7 +540,7 @@ namespace SourceGenerators.Generators.Pipelines {
                             break;
                         }
                     }
-                } else if (isClass && attrName == MorpehAttributes.MONO_PROVIDER_NAME && IsMorpehProvidersNamespace(ns)) {
+                } else if (isClass && attrName == MorpehAttributes.MONO_PROVIDER_NAME && MorpehComponentHelpersSemantic.IsMorpehProvidersNamespace(ns)) {
                     if (providerAttr == null) {
                         providerAttr = attr;
                     }
@@ -535,16 +571,9 @@ namespace SourceGenerators.Generators.Pipelines {
                 ? GroupPipeline.ExtractRunner(typeSymbol, runnerAttr)
                 : null;
 
-            InjectionToGenerate? injection = null;
-#if MORPEH_SOURCEGEN_INJECTABLE_SCAN_SLOW
-            if (isClass) {
-                injection = InjectionPipeline.ExtractInjectionSlow(typeSymbol, targetTree, targetSpan);
-            }
-#else
-            if (injectableAttr != null) {
-                injection = InjectionPipeline.ExtractInjection(typeSymbol);
-            }
-#endif
+            InjectionToGenerate? injection = isClass
+                ? InjectionPipeline.ExtractInjection(typeSymbol, targetTree, targetSpan)
+                : null;
 
             SystemUpdateMiddleware? sysMiddleware = sysMiddlewareAttr != null
                 ? SystemsPipeline.ExtractSystemMiddleware(typeSymbol, sysMiddlewareAttr)
@@ -595,29 +624,6 @@ namespace SourceGenerators.Generators.Pipelines {
                 SystemMiddleware: sysMiddleware,
                 GroupMiddleware: grpMiddleware,
                 GenericResolver: genericResolver);
-        }
-
-        private static bool IsMorpehRootNamespace(INamespaceSymbol? ns) {
-            return ns is {
-                Name: "Morpeh",
-                ContainingNamespace: {
-                    Name: "Scellecs",
-                    ContainingNamespace.IsGlobalNamespace: true
-                }
-            };
-        }
-
-        private static bool IsMorpehProvidersNamespace(INamespaceSymbol? ns) {
-            return ns is {
-                Name: "Providers",
-                ContainingNamespace: {
-                    Name: "Morpeh",
-                    ContainingNamespace: {
-                        Name: "Scellecs",
-                        ContainingNamespace.IsGlobalNamespace: true
-                    }
-                }
-            };
         }
 
         private static EquatableGenericResolverMap BuildGenericResolvers(ImmutableArray<ExtractedMorpehFile?> files, CancellationToken ct) {

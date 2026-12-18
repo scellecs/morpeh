@@ -516,4 +516,19 @@ public class FilterMatchTests {
         Assert.Equal(0, f7.GetLengthSlow());
         Assert.Equal(0, f8.GetLengthSlow());
     }
+    
+    [Fact]
+    public void TypesSharingMaskBit_AreDistinguished() {
+        var filter = this.world.Filter.With<TagTest1>().Without<TagTest2>().Build();
+        var included = ComponentId<TagTest1>.id;
+        var excluded = ComponentId<TagTest2>.id;
+        
+        Assert.True(filter.IsIncluded(included));
+        Assert.False(filter.IsIncluded(included + 64));
+        Assert.False(filter.IsIncluded(excluded));
+        
+        Assert.True(filter.IsExcluded(excluded));
+        Assert.False(filter.IsExcluded(excluded + 64));
+        Assert.False(filter.IsExcluded(included));
+    }
 }

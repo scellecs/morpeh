@@ -20,6 +20,7 @@ namespace Scellecs.Morpeh {
 
         internal IntSlotMap filtersMap;
         internal Filter[]   filters;
+        internal int[]      filterSlots;
 
         internal Archetype(ArchetypeHash hash) {
             this.hash = hash;
@@ -32,8 +33,9 @@ namespace Scellecs.Morpeh {
             this.componentIds = new int[16];
             this.componentIdsLength = 0;
 
-            this.filtersMap = new IntSlotMap(3);
-            this.filters    = new Filter[this.filtersMap.capacity];
+            this.filtersMap  = new IntSlotMap(3);
+            this.filters     = new Filter[this.filtersMap.capacity];
+            this.filterSlots = new int[this.filtersMap.capacity];
         }
 
         public void Dispose() {
@@ -51,6 +53,7 @@ namespace Scellecs.Morpeh {
             this.filtersMap?.Dispose();
             this.filtersMap = null;
             this.filters = null;
+            this.filterSlots = null;
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -99,13 +102,20 @@ namespace Scellecs.Morpeh {
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public void AddFilter(Filter filter) {
+        internal void AddFilter(Filter filter, int indexInFilter) {
             var slotIndex = this.filtersMap.TakeSlot(filter.id, out var resized);
             if (resized) {
                 this.GrowFilters();
             }
 
             this.filters[slotIndex] = filter;
+            this.filterSlots[slotIndex] = indexInFilter;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal void SetFilterSlot(Filter filter, int indexInFilter) {
+            this.filtersMap.TryGetIndex(filter.id, out var slotIndex);
+            this.filterSlots[slotIndex] = indexInFilter;
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -124,6 +134,7 @@ namespace Scellecs.Morpeh {
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal void GrowFilters() {
             ArrayHelpers.Grow(ref this.filters, this.filtersMap.capacity);
+            ArrayHelpers.Grow(ref this.filterSlots, this.filtersMap.capacity);
         }
     }
 }

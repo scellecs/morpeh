@@ -44,13 +44,11 @@ namespace Scellecs.Morpeh {
 
         internal World world;
 
-        internal SwappableLongSlotMap archetypeHashesMap;
-
         internal int[] includedTypeIds;
-        internal BitSet includedTypeIdsLookup;
-        
         internal int[] excludedTypeIds;
-        internal BitSet excludedTypeIdsLookup;
+
+        internal ulong includedMask;
+        internal ulong excludedMask;
         
         internal int id;
 
@@ -63,15 +61,14 @@ namespace Scellecs.Morpeh {
         internal Filter(World world, int[] includedTypeIds, int[] excludedTypeIds) {
             this.world = world;
 
-            this.archetypeHashesMap = new SwappableLongSlotMap(FilterConstants.DEFAULT_ARCHETYPES_CAPACITY);
-            this.archetypes         = new Archetype[this.archetypeHashesMap.capacity];
-            this.archetypesLength    = 0;
+            this.archetypes       = Array.Empty<Archetype>();
+            this.archetypesLength = 0;
             
             this.includedTypeIds = includedTypeIds;
-            this.includedTypeIdsLookup = new BitSet(includedTypeIds);
-            
             this.excludedTypeIds = excludedTypeIds;
-            this.excludedTypeIdsLookup = new BitSet(excludedTypeIds);
+
+            this.includedMask = GetMask(includedTypeIds);
+            this.excludedMask = GetMask(excludedTypeIds);
 
             this.id = this.world.freeFilterIDs.TryPop(out var freeID) ? freeID : this.world.filterCount;
             this.world.filterCount++;
@@ -80,9 +77,7 @@ namespace Scellecs.Morpeh {
             this.world.componentsFiltersWithout.Add(this.excludedTypeIds, this);
             
             foreach (var archetype in this.world.archetypes) {
-                if (this.AddArchetypeIfMatches(archetype)) {
-                    archetype.AddFilter(this);
-                }
+                this.AddArchetypeIfMatches(archetype);
             }
         }
 
@@ -105,9 +100,8 @@ namespace Scellecs.Morpeh {
                     this.chunks = null;
 #endif
                     Array.Clear(archetypes, 0, this.archetypesLength);
-                    this.archetypeHashesMap = null;
-                    this.archetypes         = null;
-                    this.archetypesLength   = 0;
+                    this.archetypes       = null;
+                    this.archetypesLength = 0;
                 }
 
                 var incHash = default(TypeHash);
@@ -143,18 +137,7 @@ namespace Scellecs.Morpeh {
                     this.excludedTypeIds = null;
                 }
 
-                var lookup = this.world.filtersLookup;
-                if (lookup.TryGetValue(incHash.GetValue(), out var excludeMap)) {
-                    if (excludeMap.TryGetValue(excHash.GetValue(), out _)) {
-                        excludeMap.Remove(excHash.GetValue(), out _);
-                    }
-                }
                 this.world.filterLookupFlat?.Remove(incHash.GetValue(), excHash.GetValue());
-
-                this.includedTypeIdsLookup?.Clear();
-                this.includedTypeIdsLookup = null;
-                this.excludedTypeIdsLookup?.Clear();
-                this.excludedTypeIdsLookup = null;
 
                 this.world.freeFilterIDs.Push(this.id);
                 this.world.filterCount--;
@@ -237,55 +220,66 @@ namespace Scellecs.Morpeh {
             }
             
             var archetype = this.world.entities[entity.Id].currentArchetype;
-            return archetype != null && this.archetypeHashesMap.Has(archetype.hash.GetValue());
+            return archetype != null && archetype.filtersMap.Has(this.id);
         }
         
-        internal bool AddArchetypeIfMatches(Archetype archetype) {
-            if (this.archetypeHashesMap.Has(archetype.hash.GetValue())) {
-                MLogger.LogTrace($"Archetype {archetype.hash} already in filter {this}");
-                return false;
-            }
-            
-            if (!this.ArchetypeMatches(archetype)) {
-                return false;
+        private static ulong GetMask(int[] typeIds) {
+            var mask = 0UL;
+
+            for (int i = 0, length = typeIds.Length; i < length; i++) {
+                mask |= 1UL << (typeIds[i] & 63);
             }
 
-            this.AddArchetype(archetype);
-            
-            return true;
-        }
-        
-        internal void AddArchetype(Archetype archetype) {
-            var slotIndex = this.archetypeHashesMap.TakeSlot(archetype.hash.GetValue(), out var resized);
-            
-            if (resized) {
-                this.ResizeArchetypeHashes(this.archetypeHashesMap.capacity);
-            }
-            
-            this.archetypes[slotIndex] = archetype;
-            this.archetypesLength++;
-        }
-        
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        internal void ResizeArchetypeHashes(int newCapacity) {
-            ArrayHelpers.Grow(ref this.archetypes, newCapacity);
+            return mask;
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal void RemoveArchetype(Archetype archetype) {
-            if (!this.archetypeHashesMap.Remove(archetype.hash.GetValue(), out var slotIndex, out var swappedFromSlotIndex)) {
-                MLogger.LogTrace($"Archetype {archetype.hash} is not in filter {this}");
+        internal bool IsIncluded(int typeId) {
+            return (this.includedMask & (1UL << (typeId & 63))) != 0 && ArrayHelpers.ContainsSorted(this.includedTypeIds, typeId);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal bool IsExcluded(int typeId) {
+            return (this.excludedMask & (1UL << (typeId & 63))) != 0 && ArrayHelpers.ContainsSorted(this.excludedTypeIds, typeId);
+        }
+
+        internal void AddArchetypeIfMatches(Archetype archetype) {
+            if (archetype.filtersMap.Has(this.id)) {
+                MLogger.LogTrace($"Archetype {archetype.hash} already in filter {this}");
                 return;
             }
             
-            if (swappedFromSlotIndex == -1) {
-                this.archetypes[slotIndex] = default;
-            } else {
-                this.archetypes[slotIndex]            = this.archetypes[swappedFromSlotIndex];
-                this.archetypes[swappedFromSlotIndex] = default;
+            if (this.ArchetypeMatches(archetype)) {
+                this.AddArchetype(archetype);
+            }
+        }
+        
+        internal void AddArchetype(Archetype archetype) {
+            if (this.archetypesLength == this.archetypes.Length) {
+                this.GrowArchetypes();
             }
             
-            this.archetypesLength--;
+            var index = this.archetypesLength++;
+            this.archetypes[index] = archetype;
+            archetype.AddFilter(this, index);
+        }
+        
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private void GrowArchetypes() {
+            ArrayHelpers.Grow(ref this.archetypes, Math.Max(FilterConstants.DEFAULT_ARCHETYPES_CAPACITY, this.archetypes.Length << 1));
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal void RemoveArchetypeAt(int index) {
+            var lastIndex = --this.archetypesLength;
+            
+            if (index != lastIndex) {
+                var moved = this.archetypes[lastIndex];
+                this.archetypes[index] = moved;
+                moved.SetFilterSlot(this, index);
+            }
+            
+            this.archetypes[lastIndex] = default;
         }
 
         internal bool ArchetypeMatches(Archetype archetype) {

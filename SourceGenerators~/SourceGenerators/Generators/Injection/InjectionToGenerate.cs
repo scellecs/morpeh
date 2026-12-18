@@ -1,5 +1,6 @@
 ﻿namespace SourceGenerators.Generators.Injection {
     using Microsoft.CodeAnalysis;
+    using MorpehHelpers.Semantic;
     using Utils.Collections;
     using Utils.Semantic;
 
@@ -10,6 +11,7 @@
         string GenericParams,
         string GenericConstraints,
         EquatableArray<InjectionField> Fields,
+        EquatableArray<StashRequirement> StashRequirements,
         TypeKind TypeKind,
         Accessibility Visibility,
         bool HasInjectionsInParents,
