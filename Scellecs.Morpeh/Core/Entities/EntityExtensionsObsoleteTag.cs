@@ -31,6 +31,17 @@ namespace Scellecs.Morpeh
             }
         }
 
+        [Obsolete("[MORPEH] Will be removed in future versions, use TagStash.Set() instead.")]
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static void SetComponent<T>(this Entity entity, in T value) where T : struct, ITagComponent {
+#if MORPEH_DEBUG
+            if (entity.IsNullOrDisposed()) {
+                InvalidSetOperationException.ThrowDisposedEntity(entity, typeof(T));
+            }
+#endif
+            entity.GetWorld().GetTagStash<T>().Set(entity);
+        }
+
         [Obsolete("[MORPEH] Will be removed in future versions, use TagStash.Remove() instead.")]
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static bool RemoveComponent<T>(this Entity entity) where T : struct, ITagComponent {
