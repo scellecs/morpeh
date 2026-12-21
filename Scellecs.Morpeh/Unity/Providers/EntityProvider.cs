@@ -12,10 +12,10 @@ namespace Scellecs.Morpeh.Providers {
     [AddComponentMenu("ECS/" + nameof(EntityProvider))]
     public class EntityProvider : MonoBehaviour {
 #pragma warning disable 0618
-#if UNITY_6000_5_OR_NEWER
-        public static LongHashMap<MapItem> map = new LongHashMap<MapItem>();
+#if UNITY_6000_4_OR_NEWER
+        internal static LongHashMap<MapItem> map = new LongHashMap<MapItem>();
 #else
-        public static IntHashMap<MapItem> map = new IntHashMap<MapItem>();
+        internal static IntHashMap<MapItem> map = new IntHashMap<MapItem>();
 #endif
         public struct MapItem {
             public Entity entity;
@@ -35,6 +35,18 @@ namespace Scellecs.Morpeh.Providers {
         public Entity Entity {
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             get => this.cachedEntity;
+        }
+
+        [PublicAPI]
+        public static bool TryGetEntity(GameObject gameObject, out Entity entity) {
+            var world = World.Default;
+            if (world != null && map.TryGetValue(GetGameObjectIdentifier(gameObject), out var item) && !world.IsDisposed(item.entity)) {
+                entity = item.entity;
+                return true;
+            }
+
+            entity = default;
+            return false;
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -134,17 +146,18 @@ namespace Scellecs.Morpeh.Providers {
         protected virtual void Deinitialize() {
         }
         
-#if UNITY_6000_5_OR_NEWER
-        private static long GetGameObjectIdentifier(GameObject obj) {
-            return (long)EntityId.ToULong(obj.GetEntityId());
+#if UNITY_6000_4_OR_NEWER
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static long GetGameObjectIdentifier(GameObject gameObject) {
+            return unchecked((long)EntityId.ToULong(gameObject.GetEntityId()));
         }
 #else
-        private static int GetGameObjectIdentifier(GameObject obj)
-        {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static int GetGameObjectIdentifier(GameObject gameObject) {
 #if UNITY_6000_3_OR_NEWER
-            return obj.GetEntityId().GetHashCode();
+            return (int)gameObject.GetEntityId();
 #else
-            return obj.GetInstanceID();
+            return gameObject.GetInstanceID();
 #endif
         }
 #endif
