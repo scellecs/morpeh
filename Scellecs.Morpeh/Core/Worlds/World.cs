@@ -99,6 +99,11 @@ namespace Scellecs.Morpeh {
         
         [ShowInInspector]
         internal int emptyArchetypesCount;
+
+        internal UnmanagedByteArray[] retiredData;
+
+        [ShowInInspector]
+        internal int retiredDataCount;
         
         [ShowInInspector]
         internal int identifier;
@@ -184,6 +189,9 @@ namespace Scellecs.Morpeh {
 #endif
             }
             this.stashes = null;
+
+            this.FreeRetiredData();
+            this.retiredData = null;
 
             foreach (var archetype in this.archetypes) {
 #if MORPEH_DEBUG

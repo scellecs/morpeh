@@ -26,17 +26,28 @@ namespace Scellecs.Morpeh.Collections {
 #endif
         }
 
+        // Returns a new block with this block's bytes and zeroes after them. This block is not freed.
         [MethodImpl(MethodImplOptions.NoInlining)]
-        internal void Resize(int newSize) {
+        internal UnmanagedByteArray CopyResized(int newSize) {
+            var copyBytes = this.length < newSize ? this.length : newSize;
+            var result = new UnmanagedByteArray();
+            result.length = newSize;
 #if NET5_0_OR_GREATER
             var newArr = GC.AllocateArray<byte>(newSize, pinned: true);
-            Array.Copy(this.data, 0, newArr, 0, this.length < newSize ? this.length : newSize);
-            this.data = newArr;
-            this.ptr = (byte*)Unsafe.AsPointer(ref MemoryMarshal.GetArrayDataReference(newArr));
+            Array.Copy(this.data, 0, newArr, 0, copyBytes);
+            result.data = newArr;
+            result.ptr = (byte*)Unsafe.AsPointer(ref MemoryMarshal.GetArrayDataReference(newArr));
 #else
-            this.ptr = UnmanagedAllocator.ReallocZeroed(this.ptr, this.length, newSize);
+            result.ptr = UnmanagedAllocator.Alloc(newSize);
+            if (copyBytes > 0) {
+                Buffer.MemoryCopy(this.ptr, result.ptr, newSize, copyBytes);
+            }
+
+            if (newSize > copyBytes) {
+                UnmanagedAllocator.ZeroMemory(result.ptr + copyBytes, newSize - copyBytes);
+            }
 #endif
-            this.length = newSize;
+            return result;
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]

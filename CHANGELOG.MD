@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 ### Added
 - Added `EntityProvider.TryGetEntity(GameObject, out Entity)`.
+- Added `World.FreeRetiredData()` for code that updates systems groups without a generated runner.
 
 ### Changed
 - `EntityProvider.map` is internal. Use `EntityProvider.TryGetEntity` to find the entity of a `GameObject`.

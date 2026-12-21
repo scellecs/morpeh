@@ -97,6 +97,8 @@
                         for (int i = 0, length = fields.Length; i < length; i++) {
                             sb.AppendIndent(indent).Append(fields[i].Name).AppendLine(".CallAwake();");
                         }
+
+                        sb.AppendIndent(indent).AppendLine("Scellecs.Morpeh.WorldExtensions.FreeRetiredData(_world);");
                     }
                 }
                 sb.AppendIndent(indent).AppendLine("}");
@@ -112,6 +114,8 @@
                             for (int i = 0, length = fields.Length; i < length; i++) {
                                 sb.AppendIndent(indent).Append(fields[i].Name).AppendLine(".CallUpdate(deltaTime);");
                             }
+
+                            sb.AppendIndent(indent).AppendLine("Scellecs.Morpeh.WorldExtensions.FreeRetiredData(_world);");
                         }
                     }
                     sb.AppendIndent(indent).AppendLine("}");

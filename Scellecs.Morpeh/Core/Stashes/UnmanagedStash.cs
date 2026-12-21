@@ -31,9 +31,13 @@ namespace Scellecs.Morpeh {
             return this.data.ptr + (long)slotIndex * this.elementSize;
         }
 
+        // The old block is not freed here: a ref taken before the growth can still point into it.
+        // The world frees it in FreeRetiredData(), which generated runners call after their groups.
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal void GrowData() {
-            this.data.Resize(checked(this.map.capacity * this.elementSize));
+            var oldData = this.data;
+            this.data = oldData.CopyResized(checked(this.map.capacity * this.elementSize));
+            this.world.RetireData(oldData);
 #if MORPEH_DEBUG
             this.world.newMetrics.stashResizes++;
 #endif

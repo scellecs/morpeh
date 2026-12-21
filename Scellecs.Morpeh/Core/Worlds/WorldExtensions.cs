@@ -57,6 +57,9 @@ namespace Scellecs.Morpeh {
             world.emptyArchetypes      = new Archetype[32];
             world.emptyArchetypesCount = 0;
 
+            world.retiredData      = new UnmanagedByteArray[4];
+            world.retiredDataCount = 0;
+
             world.componentsFiltersWith = new ComponentsToFiltersRelation(128);
             world.componentsFiltersWithout = new ComponentsToFiltersRelation(128);
 
@@ -212,6 +215,34 @@ namespace Scellecs.Morpeh {
 
             sparseSet.count = 0;
             dirtyBuffer.Reset();
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static void RetireData(this World world, UnmanagedByteArray data) {
+            if (world.retiredDataCount == world.retiredData.Length) {
+                Array.Resize(ref world.retiredData, world.retiredDataCount << 1);
+            }
+
+            world.retiredData[world.retiredDataCount++] = data;
+        }
+
+        [PublicAPI]
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static void FreeRetiredData(this World world) {
+            if (world.retiredDataCount > 0) {
+                world.FreeRetiredDataInternal();
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void FreeRetiredDataInternal(this World world) {
+            var retiredData = world.retiredData;
+            for (var i = 0; i < world.retiredDataCount; i++) {
+                retiredData[i].Dispose();
+                retiredData[i] = default;
+            }
+
+            world.retiredDataCount = 0;
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
