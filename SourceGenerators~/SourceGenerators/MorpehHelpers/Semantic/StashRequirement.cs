@@ -5,6 +5,7 @@
         string FieldName, 
         string MetadataClassName, 
         StashVariation StashVariation,
-        Accessibility ComponentAccessibility
+        Accessibility ComponentAccessibility,
+        bool IsLazy
     );
 }

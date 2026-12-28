@@ -48,7 +48,15 @@
                 .AppendLine(" {");
 
             using (indent.Scope()) {
-                MorpehComponentHelpersSemantic.AppendStashFields(sb, indent, injection.StashRequirements, isReadonly: false, options.EnableStashSpecialization);
+                var hasLazyStashes = MorpehComponentHelpersSemantic.HasLazyStashes(injection.StashRequirements);
+                var hasEagerStashes = MorpehComponentHelpersSemantic.HasEagerStashes(injection.StashRequirements);
+
+                if (hasLazyStashes) {
+                    sb.AppendLine();
+                    sb.AppendIndent(indent).AppendLine("private Scellecs.Morpeh.World __stashWorld;");
+                }
+
+                MorpehComponentHelpersSemantic.AppendStashMembers(sb, indent, injection.StashRequirements, "this.__stashWorld", isReadonly: false, options.EnableStashSpecialization);
 
                 sb.AppendIndent(indent).AppendLine(injection.HasInjectionsInParents
                     ? "public override void Inject(Scellecs.Morpeh.InjectionTable injectionTable) {"
@@ -87,8 +95,16 @@
                     }
 
                     if (injection.StashRequirements.Length > 0) {
-                        sb.AppendIndent(indent).AppendLine("var __world = injectionTable.Get<Scellecs.Morpeh.World>();");
-                        MorpehComponentHelpersSemantic.AppendStashAssignments(sb, indent, injection.StashRequirements, "__world");
+                        if (hasLazyStashes && hasEagerStashes) {
+                            sb.AppendIndent(indent).AppendLine("var __world = injectionTable.Get<Scellecs.Morpeh.World>();");
+                            sb.AppendIndent(indent).AppendLine("this.__stashWorld = __world;");
+                            MorpehComponentHelpersSemantic.AppendStashAssignments(sb, indent, injection.StashRequirements, "__world");
+                        } else if (hasLazyStashes) {
+                            sb.AppendIndent(indent).AppendLine("this.__stashWorld = injectionTable.Get<Scellecs.Morpeh.World>();");
+                        } else {
+                            sb.AppendIndent(indent).AppendLine("var __world = injectionTable.Get<Scellecs.Morpeh.World>();");
+                            MorpehComponentHelpersSemantic.AppendStashAssignments(sb, indent, injection.StashRequirements, "__world");
+                        }
                     }
                 }
 

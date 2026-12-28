@@ -56,7 +56,7 @@
                 .AppendLine(" {");
 
             using (indent.Scope()) {
-                MorpehComponentHelpersSemantic.AppendStashFields(sb, indent, system.StashRequirements, isReadonly: true, options.EnableStashSpecialization);
+                MorpehComponentHelpersSemantic.AppendStashMembers(sb, indent, system.StashRequirements, "this.World", isReadonly: true, options.EnableStashSpecialization);
 
                 if (middlewares.Length > 0) {
                     sb.AppendLine();

@@ -10,8 +10,6 @@
     using Utils.Semantic;
 
     public static class MonoProviderSourceGenerator {
-        private const string INCLUDE_STASH_BACKING_FIELD_PREFIX = "__backingField";
-        
         public static void Generate(SourceProductionContext spc, in ProviderToGenerate provider, in PreprocessorOptionsData options) {
             try {
                 var source = Generate(provider, options);
@@ -141,16 +139,8 @@
                 sb.AppendIndent(indent).AppendLine("}");
 
                 if (provider.StashRequirements.Length > 0) {
-                    sb.AppendLine().AppendLine();
-                    for (int i = 0, length = provider.StashRequirements.Length; i < length; i++) {
-                        var stash = provider.StashRequirements[i];
-
-                        sb.AppendIndent(indent).Append("private ");
-                        MorpehComponentHelpersSemantic.AppendStashSpecializationType(sb, stash, options.EnableStashSpecialization).Append(' ').Append(INCLUDE_STASH_BACKING_FIELD_PREFIX).Append(stash.FieldName).AppendLine(";");
-                        sb.AppendIndent(indent).Append("private ");
-                        MorpehComponentHelpersSemantic.AppendStashSpecializationType(sb, stash, options.EnableStashSpecialization).Append(' ').Append(stash.FieldName).Append(" => this.").Append(INCLUDE_STASH_BACKING_FIELD_PREFIX).Append(stash.FieldName).Append(" ??= ");
-                        MorpehComponentHelpersSemantic.AppendGetStash(sb, stash, "World.Default").AppendLine(";");
-                    }
+                    sb.AppendLine();
+                    MorpehComponentHelpersSemantic.AppendStashMembers(sb, indent, provider.StashRequirements, "Scellecs.Morpeh.World.Default", isReadonly: false, options.EnableStashSpecialization);
                 }
                 
                 if (stashVariation != StashVariation.Tag) {
@@ -196,6 +186,7 @@
                 sb.AppendLine().AppendLine();
                 sb.AppendIndent(indent).AppendLine("protected sealed override void PreInitialize() {");
                 using (indent.Scope()) {
+                    MorpehComponentHelpersSemantic.AppendStashAssignments(sb, indent, provider.StashRequirements, "Scellecs.Morpeh.World.Default");
                     sb.AppendIndent(indent).AppendLine(stashVariation == StashVariation.Tag
                         ? "this.Stash.Set(this.cachedEntity);"
                         : "this.Stash.Set(this.cachedEntity, this.serializedData);");

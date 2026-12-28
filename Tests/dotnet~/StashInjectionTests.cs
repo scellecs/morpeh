@@ -68,17 +68,69 @@ public class StashInjectionTests : IDisposable {
 
     [Fact]
     public void FieldAccess_FollowsComponentAccess() {
-        Assert.True(GetField<FieldAccessClass>("_intTest1").IsFamily);
-        Assert.True(GetField<FieldAccessClass>("_internalTest").IsFamilyAndAssembly);
-        Assert.True(GetField<FieldAccessClass>("_nestedInInternalTest").IsFamilyAndAssembly);
-        Assert.True(GetField<FieldAccessClass>("_genericTest_InternalTest").IsFamilyAndAssembly);
-        Assert.True(GetField<FieldAccessClass>("_nestedPrivateTest").IsPrivate);
-        Assert.True(GetField<FieldAccessClass>("_nestedGenericTest_NestedPrivateTest").IsPrivate);
-        Assert.True(GetField<SealedFieldAccessClass>("_intTest1").IsPrivate);
-        Assert.True(GetField<StashesInPartsSystem>("_intTest1").IsPrivate);
+        Assert.True(GetPropertyGetter<FieldAccessClass>("_intTest1").IsFamily);
+        Assert.True(GetPropertyGetter<FieldAccessClass>("_internalTest").IsFamilyAndAssembly);
+        Assert.True(GetPropertyGetter<FieldAccessClass>("_nestedInInternalTest").IsFamilyAndAssembly);
+        Assert.True(GetPropertyGetter<FieldAccessClass>("_genericTest_InternalTest").IsFamilyAndAssembly);
+        Assert.True(GetPropertyGetter<FieldAccessClass>("_nestedPrivateTest").IsPrivate);
+        Assert.True(GetPropertyGetter<FieldAccessClass>("_nestedGenericTest_NestedPrivateTest").IsPrivate);
+        Assert.True(GetPropertyGetter<SealedFieldAccessClass>("_intTest1").IsPrivate);
+        Assert.True(GetPropertyGetter<StashesInPartsSystem>("_intTest1").IsPrivate);
+
+        Assert.True(GetField<EagerFieldAccessClass>("_intTest1").IsFamily);
+        Assert.True(GetField<EagerFieldAccessClass>("_internalTest").IsFamilyAndAssembly);
+        Assert.True(GetField<EagerFieldAccessClass>("_nestedPrivateTest").IsPrivate);
+        Assert.True(GetField<SealedEagerFieldAccessClass>("_intTest1").IsPrivate);
+    }
+
+    [Fact]
+    public void LazyStash_IsDefault_AndInitializesOnFirstAccess() {
+        var injectable = this.injectionTable.New<LazyAndEagerClass>();
+        var system = new LazyAndEagerSystem(this.world);
+        var initializer = new LazyAndEagerInitializer(this.world);
+
+        Assert.Null(this.world.GetExistingStash(ComponentId<IntTest1>.id));
+        Assert.NotNull(this.world.GetExistingStash(ComponentId<IntTest2>.id));
+        Assert.NotNull(this.world.GetExistingStash(ComponentId<TagTest1>.id));
+
+        Assert.Null(GetField<LazyAndEagerClass>("__backingField_intTest1").GetValue(injectable));
+        Assert.Null(GetField<LazyAndEagerSystem>("__backingField_intTest1").GetValue(system));
+        Assert.Null(GetField<LazyAndEagerInitializer>("__backingField_intTest1").GetValue(initializer));
+
+        injectable.Validate(this.world);
+        system.Validate(this.world);
+        initializer.Validate(this.world);
+
+        Assert.NotNull(this.world.GetExistingStash(ComponentId<IntTest1>.id));
+        Assert.Same(IntTest1.GetStash(this.world), GetField<LazyAndEagerClass>("__backingField_intTest1").GetValue(injectable));
+        Assert.Same(IntTest1.GetStash(this.world), GetField<LazyAndEagerSystem>("__backingField_intTest1").GetValue(system));
+        Assert.Same(IntTest1.GetStash(this.world), GetField<LazyAndEagerInitializer>("__backingField_intTest1").GetValue(initializer));
+    }
+
+    [Fact]
+    public void EagerOnly_DoesNotEmitStashWorldField_AndIsReadonlyOnSystems() {
+        Assert.Null(typeof(EagerOnlyInjectableClass).GetField("__stashWorld", BindingFlags.Instance | BindingFlags.NonPublic));
+        Assert.NotNull(typeof(StashesOnlyClass).GetField("__stashWorld", BindingFlags.Instance | BindingFlags.NonPublic));
+        Assert.True(GetField<LazyAndEagerSystem>("_intTest2").IsInitOnly);
+        Assert.True(GetField<LazyAndEagerInitializer>("_intTest2").IsInitOnly);
+
+        var instance = this.injectionTable.New<EagerOnlyInjectableClass>();
+        Assert.NotNull(this.world.GetExistingStash(ComponentId<IntTest1>.id));
+        instance.Validate(this.world);
+    }
+
+    [Fact]
+    public void InliningAttributes_AreAppliedToLazyGetterAndGetStash() {
+        var getter = GetPropertyGetter<LazyAndEagerSystem>("_intTest1");
+        Assert.True((getter.MethodImplementationFlags & MethodImplAttributes.AggressiveInlining) != 0);
+
+        var getStash = typeof(IntTest1).GetMethod(nameof(IntTest1.GetStash), BindingFlags.Public | BindingFlags.Static)!;
+        Assert.True((getStash.MethodImplementationFlags & MethodImplAttributes.NoInlining) != 0);
     }
 
     private static FieldInfo GetField<T>(string name) => typeof(T).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+    private static MethodInfo GetPropertyGetter<T>(string name) => typeof(T).GetProperty(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetGetMethod(nonPublic: true)!;
 }
 
 [Injectable]
@@ -265,4 +317,65 @@ public partial class FieldAccessClass {
 [Injectable]
 [IncludeStash(typeof(IntTest1))]
 public sealed partial class SealedFieldAccessClass {
+}
+
+[Injectable]
+[IncludeStash(typeof(IntTest1), lazy: false)]
+[IncludeStash(typeof(InternalTest), lazy: false)]
+[IncludeStash(typeof(NestedPrivateTest), lazy: false)]
+public partial class EagerFieldAccessClass {
+    [EcsComponent]
+    private partial struct NestedPrivateTest {
+        public int value;
+    }
+}
+
+[Injectable]
+[IncludeStash(typeof(IntTest1), lazy: false)]
+public sealed partial class SealedEagerFieldAccessClass {
+}
+
+[Injectable]
+[IncludeStash(typeof(IntTest1), lazy: false)]
+public partial class EagerOnlyInjectableClass {
+    public void Validate(World world) => Assert.Same(IntTest1.GetStash(world), this._intTest1);
+}
+
+[Injectable]
+[IncludeStash(typeof(IntTest1))]
+[IncludeStash(typeof(IntTest2), lazy: false)]
+[IncludeStash(typeof(TagTest1), "_eagerTag", false)]
+public partial class LazyAndEagerClass {
+    public void Validate(World world) {
+        Assert.Same(IntTest1.GetStash(world), this._intTest1);
+        Assert.Same(IntTest2.GetStash(world), this._intTest2);
+        Assert.Same(TagTest1.GetStash(world), this._eagerTag);
+    }
+}
+
+[EcsSystem(alwaysEnabled: true)]
+[IncludeStash(typeof(IntTest1))]
+[IncludeStash(typeof(IntTest2), lazy: false)]
+[IncludeStash(typeof(TagTest1), "_eagerTag", false)]
+public partial class LazyAndEagerSystem {
+    public void OnUpdate(float deltaTime) {
+    }
+
+    public void Validate(World world) {
+        Assert.Same(IntTest1.GetStash(world), this._intTest1);
+        Assert.Same(IntTest2.GetStash(world), this._intTest2);
+        Assert.Same(TagTest1.GetStash(world), this._eagerTag);
+    }
+}
+
+[EcsInitializer]
+[IncludeStash(typeof(IntTest1))]
+[IncludeStash(typeof(IntTest2), lazy: false)]
+[IncludeStash(typeof(TagTest1), "_eagerTag", false)]
+public partial class LazyAndEagerInitializer {
+    public void Validate(World world) {
+        Assert.Same(IntTest1.GetStash(world), this._intTest1);
+        Assert.Same(IntTest2.GetStash(world), this._intTest2);
+        Assert.Same(TagTest1.GetStash(world), this._eagerTag);
+    }
 }

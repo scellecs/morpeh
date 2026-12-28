@@ -1,4 +1,5 @@
 ﻿namespace SourceGenerators.MorpehHelpers.Semantic {
+    using System.Runtime.CompilerServices;
     using System.Text;
     using Microsoft.CodeAnalysis;
     using NonSemantic;
@@ -8,6 +9,7 @@
     using Utils.Pools;
 
     public static class MorpehComponentHelpersSemantic {
+        private const string INCLUDE_STASH_BACKING_FIELD_PREFIX = "__backingField";
         public static string GetStashSpecializationType(StashVariation variation, string componentDecl) {
             switch (variation) {
                 case StashVariation.Tag: {
@@ -56,15 +58,49 @@
             return sb.Append(stash.MetadataClassName).Append(".GetStash(").Append(world).Append(')');
         }
 
-        public static void AppendStashFields(StringBuilder sb, IndentSource indent, in EquatableArray<StashRequirement> stashes, bool isReadonly, bool enableSpecialization) {
+        public static bool HasLazyStashes(in EquatableArray<StashRequirement> stashes) {
+            for (int i = 0, length = stashes.Length; i < length; i++) {
+                if (stashes[i].IsLazy) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        public static bool HasEagerStashes(in EquatableArray<StashRequirement> stashes) {
+            for (int i = 0, length = stashes.Length; i < length; i++) {
+                if (!stashes[i].IsLazy) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        public static void AppendStashMembers(StringBuilder sb, IndentSource indent, in EquatableArray<StashRequirement> stashes, string worldExpression, bool isReadonly, bool enableSpecialization) {
             if (stashes.Length == 0) {
                 return;
             }
 
             sb.AppendLine();
             for (int i = 0, length = stashes.Length; i < length; i++) {
-                sb.AppendIndent(indent).Append(GetFieldAccess(stashes[i])).Append(isReadonly ? " readonly " : " ");
-                AppendStashSpecializationType(sb, stashes[i], enableSpecialization).Append(' ').Append(stashes[i].FieldName).AppendLine(";");
+                var stash = stashes[i];
+                if (stash.IsLazy) {
+                    sb.AppendIndent(indent).Append("private ");
+                    AppendStashSpecializationType(sb, stash, enableSpecialization).Append(' ').Append(INCLUDE_STASH_BACKING_FIELD_PREFIX).Append(stash.FieldName).AppendLine(";");
+                    sb.AppendIndent(indent).Append(GetFieldAccess(stash)).Append(' ');
+                    AppendStashSpecializationType(sb, stash, enableSpecialization).Append(' ').Append(stash.FieldName).AppendLine(" {");
+                    using (indent.Scope()) {
+                        sb.AppendInlining(MethodImplOptions.AggressiveInlining, indent);
+                        sb.AppendIndent(indent).Append("get => this.").Append(INCLUDE_STASH_BACKING_FIELD_PREFIX).Append(stash.FieldName).Append(" ??= ");
+                        AppendGetStash(sb, stash, worldExpression).AppendLine(";");
+                    }
+                    sb.AppendIndent(indent).AppendLine("}");
+                } else {
+                    sb.AppendIndent(indent).Append(GetFieldAccess(stash)).Append(isReadonly ? " readonly " : " ");
+                    AppendStashSpecializationType(sb, stash, enableSpecialization).Append(' ').Append(stash.FieldName).AppendLine(";");
+                }
             }
         }
 
@@ -84,6 +120,10 @@
 
         public static void AppendStashAssignments(StringBuilder sb, IndentSource indent, in EquatableArray<StashRequirement> stashes, string world) {
             for (int i = 0, length = stashes.Length; i < length; i++) {
+                if (stashes[i].IsLazy) {
+                    continue;
+                }
+
                 sb.AppendIndent(indent).Append(stashes[i].FieldName).Append(" = ");
                 AppendGetStash(sb, stashes[i], world).AppendLine(";");
             }
@@ -277,11 +317,17 @@
                     fieldName = sb.ToStringAndReturn();
                 }
 
+                var isLazy = true;
+                if (args.Length > 2 && args[2].Value is bool lazyValue) {
+                    isLazy = lazyValue;
+                }
+
                 stashes.Add(new StashRequirement(
                     FieldName: fieldName,
                     MetadataClassName: componentTypeSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
                     StashVariation: GetStashVariation(componentTypeSymbol),
-                    ComponentAccessibility: isInheritable ? GetEffectiveAccessibility(componentTypeSymbol) : Accessibility.NotApplicable));
+                    ComponentAccessibility: isInheritable ? GetEffectiveAccessibility(componentTypeSymbol) : Accessibility.NotApplicable,
+                    IsLazy: isLazy));
             }
 
             return new EquatableArray<StashRequirement>(stashes);

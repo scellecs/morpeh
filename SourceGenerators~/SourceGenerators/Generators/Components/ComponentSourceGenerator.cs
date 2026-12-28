@@ -56,7 +56,7 @@
                 .AppendLine(" {");
 
             using (indent.Scope()) {
-                sb.AppendInlining(MethodImplOptions.AggressiveInlining, indent);
+                sb.AppendInlining(MethodImplOptions.NoInlining, indent);
                 sb.AppendIndent(indent)
                     .Append("public static ");
                 MorpehComponentHelpersSemantic.AppendStashSpecializationType(sb, stashVariation, fullTypeName)
