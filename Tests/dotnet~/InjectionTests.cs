@@ -78,6 +78,64 @@ public class InjectionTests {
         var target = this.injectionTable.New<GenericResolverConsumer>();
         target.Validate();
     }
+
+    [Fact]
+    public void Scoped_RegistersLocally_AndFallsBackToParent() {
+        var parentDisposable = this.injectionTable.Get<IDisposable>();
+        var added = new BasicDisposableClass();
+
+        var scoped = this.injectionTable.Scoped();
+        scoped.Register(added);
+
+        Assert.Same(scoped, scoped.Get<InjectionTable>());
+        Assert.Same(added, scoped.Get<BasicDisposableClass>());
+        Assert.Same(parentDisposable, scoped.Get<IDisposable>());
+        Assert.True(scoped.TryGet<IDisposable>(out var tryParent));
+        Assert.Same(parentDisposable, tryParent);
+        Assert.Throws<InvalidOperationException>(() => this.injectionTable.Get<BasicDisposableClass>());
+    }
+
+    [Fact]
+    public void Scoped_ShadowsParent_WithoutMutatingParent() {
+        var original = this.injectionTable.Get<IDisposable>();
+        var replacement = new BasicDisposableClass();
+
+        var scoped = this.injectionTable.Scoped();
+        scoped.Register(replacement, typeof(IDisposable));
+
+        Assert.Same(replacement, scoped.Get<IDisposable>());
+        Assert.Same(original, this.injectionTable.Get<IDisposable>());
+        Assert.Throws<InvalidOperationException>(() => scoped.Register(new BasicDisposableClass(), typeof(IDisposable)));
+
+        scoped.UnRegister(typeof(IDisposable));
+        Assert.Same(original, scoped.Get<IDisposable>());
+    }
+
+    [Fact]
+    public void Scoped_MultipleConcurrentAndNestedScopes_AreIndependent() {
+        var original = this.injectionTable.Get<IDisposable>();
+        var first = new BasicDisposableClass();
+        var second = new BasicDisposableClass();
+        var nested = new BasicDisposableClass();
+
+        var scope1 = this.injectionTable.Scoped();
+        var scope2 = this.injectionTable.Scoped();
+
+        scope1.Register(first, typeof(IDisposable));
+        scope2.Register(second, typeof(IDisposable));
+        scope1.Register(first);
+
+        var scope1Nested = scope1.Scoped();
+        scope1Nested.Register(nested, typeof(IDisposable));
+
+        Assert.Same(original, this.injectionTable.Get<IDisposable>());
+        Assert.Same(first, scope1.Get<IDisposable>());
+        Assert.Same(first, scope1.Get<BasicDisposableClass>());
+        Assert.Same(second, scope2.Get<IDisposable>());
+        Assert.False(scope2.TryGet<BasicDisposableClass>(out _));
+        Assert.Same(nested, scope1Nested.Get<IDisposable>());
+        Assert.Same(first, scope1Nested.Get<BasicDisposableClass>());
+    }
 }
 
 public class BasicDisposableClass : IDisposable {

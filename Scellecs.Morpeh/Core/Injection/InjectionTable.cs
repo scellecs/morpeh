@@ -5,14 +5,21 @@
 
     public sealed class InjectionTable {
         internal readonly Dictionary<Type, object> mapping = new Dictionary<Type, object>();
+        private readonly InjectionTable parent;
 
-        public InjectionTable() {
+        public InjectionTable() : this(null) {
+        }
+
+        private InjectionTable(InjectionTable parent) {
+            this.parent = parent;
             this.Register(this);
         }
 
         public object Get(Type type) {
-            if (this.mapping.TryGetValue(type, out var instance)) {
-                return instance;
+            for (var current = this; current != null; current = current.parent) {
+                if (current.mapping.TryGetValue(type, out var instance)) {
+                    return instance;
+                }
             }
 
             this.ThrowUnknownRequirement(type);
@@ -24,13 +31,16 @@
         }
         
         public bool TryGet<T>(out T value) where T : class {
-            value = null;
-            
-            if (this.mapping.TryGetValue(typeof(T), out var instance)) {
-                value = (T)instance;
-                return true;
+            var type = typeof(T);
+
+            for (var current = this; current != null; current = current.parent) {
+                if (current.mapping.TryGetValue(type, out var instance)) {
+                    value = (T)instance;
+                    return true;
+                }
             }
 
+            value = null;
             return false;
         }
 
@@ -64,6 +74,10 @@
             }
 
             return obj;
+        }
+
+        public InjectionTable Scoped() {
+            return new InjectionTable(this);
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
