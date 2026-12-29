@@ -44,7 +44,7 @@
             Array.Resize(ref world.filterBuilderPool, world.filterBuilderPool.Length << 1);
         }
 
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        [MethodImpl(MethodImplOptions.NoInlining)]
         internal static FilterBuilder Create(World world) {
             var ctx = RentContext(world);
 
@@ -57,7 +57,7 @@
             return fb;
         }
 
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        [MethodImpl(MethodImplOptions.NoInlining)]
         public FilterBuilder With<T>() where T : struct, IComponent {
             var ctx = this.context;
             if (this.contextVersion != ctx.version) {
@@ -107,7 +107,7 @@
             ArrayHelpers.Grow(ref ctx.with, ctx.with.Length << 1);
         }
 
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        [MethodImpl(MethodImplOptions.NoInlining)]
         public FilterBuilder Without<T>() where T : struct, IComponent {
             var ctx = this.context;
             if (this.contextVersion != ctx.version) {
@@ -157,6 +157,7 @@
             ArrayHelpers.Grow(ref ctx.without, ctx.without.Length << 1);
         }
 
+        [MethodImpl(MethodImplOptions.NoInlining)]
         public FilterBuilder Copy() {
             if (this.contextVersion != this.context.version) {
                 FilterBuilderReuseException.Throw();
@@ -185,13 +186,13 @@
             return fb;
         }
 
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        [MethodImpl(MethodImplOptions.NoInlining)]
         public FilterBuilder Extend<T>() where T : struct, IFilterExtension {
             var newFilter = default(T).Extend(this);
             return newFilter;
         }
 
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        [MethodImpl(MethodImplOptions.NoInlining)]
         public Filter Build() {
             var ctx = this.context;
             if (this.contextVersion != ctx.version) {

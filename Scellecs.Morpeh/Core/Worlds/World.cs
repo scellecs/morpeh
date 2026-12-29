@@ -45,7 +45,7 @@ namespace Scellecs.Morpeh {
 
         [NotNull, PublicAPI]
         public FilterBuilder Filter {
-            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            [MethodImpl(MethodImplOptions.NoInlining)]
             get => FilterBuilder.Create(this);
         }
         
