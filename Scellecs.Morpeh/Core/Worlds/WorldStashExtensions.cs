@@ -13,72 +13,209 @@
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal static IStash GetExistingStash(this World world, int typeId) {
             world.ThreadSafetyCheck();
-            
-            if (typeId < 0 || typeId >= world.stashes.Length) {
+
+            var stashes = world.stashes;
+            if ((uint)typeId >= (uint)stashes.Length) {
                 return null;
             }
-            
-            return world.stashes[typeId];
+
+            return stashes[typeId];
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         [PublicAPI]
         public static IStash GetReflectionStash(this World world, Type type) {
             world.ThreadSafetyCheck();
-            
-            if (ComponentId.TryGet(type, out var definition)) {
-                var candidate = world.GetExistingStash(definition.id);
-                
-                if (candidate != null) {
-                    return candidate;
-                }
+
+            if (!ComponentId.TryGet(type, out var definition)) {
+                return world.CreateReflectionStash(type);
             }
 
-            var createMethod = typeof(WorldStashExtensions).GetMethod("GetStash", new[] { typeof(World), });
-            var genericMethod = createMethod?.MakeGenericMethod(type);
-            var stash = (IStash)genericMethod?.Invoke(null, new object[] { world, });
-            
-            definition = ComponentId.Get(type);
-            
+            var candidate = world.GetExistingStash(definition.id);
+            return candidate ?? world.CreateReflectionStash(type);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static IStash CreateReflectionStash(this World world, Type type) {
+            var createMethod = type.GetMethod("GetStash", new[] { typeof(World), });
+            var stash        = (IStash)createMethod?.Invoke(null, new object[] { world, });
+
+            var definition = ComponentId.Get(type);
+
             world.EnsureStashCapacity(definition.id);
             world.stashes[definition.id] = stash;
 
             return stash;
         }
-        
+
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         [PublicAPI]
         [UnityEngine.Scripting.Preserve]
-        public static Stash<T> GetStash<T>(this World world) where T : struct, IComponent {
+        public static Stash<T> GetStash<T>(this World world, int capacity = -1) where T : struct, IDataComponent {
             world.ThreadSafetyCheck();
-            
-            var info = ComponentId<T>.info;
 
-            var candidate = world.GetExistingStash(info.id);
-            if (candidate != null) {
-                return (Stash<T>)candidate;
+            var id = ComponentId<T>.id;
+            var stashes = world.stashes;
+            if ((uint)id < (uint)stashes.Length) {
+                var candidate = stashes[id];
+                if (candidate != null) {
+                    if (candidate is Stash<T> typeStash) {
+                        return typeStash;
+                    }
+
+                    ThrowMismatchStash(candidate);
+                }
             }
-            
-            world.EnsureStashCapacity(info.id);
-            
-            var capacity = ComponentId<T>.StashSize;
-            var stash = new Stash<T>(world, info, capacity);
-            world.stashes[info.id] = stash;
+
+            var stash = new Stash<T>(world, ComponentId<T>.info, capacity);
+            world.AddStash(id, stash);
             return stash;
         }
-        
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        [PublicAPI]
+        [UnityEngine.Scripting.Preserve]
+        public static UnmanagedStash<T> GetUnmanagedStash<T>(this World world, int capacity = -1) where T : unmanaged, IUnmanagedDataComponent {
+            world.ThreadSafetyCheck();
+
+            var id = ComponentId<T>.id;
+            var stashes = world.stashes;
+            if ((uint)id < (uint)stashes.Length) {
+                var candidate = stashes[id];
+                if (candidate != null) {
+                    if (candidate is UnmanagedStash<T> typeStash) {
+                        return typeStash;
+                    }
+
+                    ThrowMismatchStash(candidate);
+                }
+            }
+
+            var stash = new UnmanagedStash<T>(world, ComponentId<T>.info, capacity);
+            world.AddStash(id, stash);
+            return stash;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        [PublicAPI]
+        [UnityEngine.Scripting.Preserve]
+        public static DisposableStash<T> GetDisposableStash<T>(
+            this World world,
+            int capacity = -1,
+            DisposableStashDisposeAt disposeAt = null,
+            DisposableStashDisposeAll disposeAll = null) where T : struct, IDisposableComponent {
+            world.ThreadSafetyCheck();
+
+            var id = ComponentId<T>.id;
+            var stashes = world.stashes;
+            if ((uint)id < (uint)stashes.Length) {
+                var candidate = stashes[id];
+                if (candidate != null) {
+                    if (candidate is DisposableStash<T> typeStash) {
+                        if (typeStash.disposeAt == null && disposeAt != null) {
+                            typeStash.disposeAt = disposeAt;
+                        }
+                        if (typeStash.disposeAll == null && disposeAll != null) {
+                            typeStash.disposeAll = disposeAll;
+                        }
+                        return typeStash;
+                    }
+
+                    ThrowMismatchStash(candidate);
+                }
+            }
+
+            var stash = new DisposableStash<T>(world, ComponentId<T>.info, capacity, disposeAt, disposeAll);
+            world.AddStash(id, stash);
+            return stash;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        [PublicAPI]
+        [UnityEngine.Scripting.Preserve]
+        public static UnmanagedDisposableStash<T> GetUnmanagedDisposableStash<T>(
+            this World world,
+            int capacity = -1,
+            UnmanagedDisposableStashDispose<T> dispose = null,
+            UnmanagedDisposableStashDisposeAll<T> disposeAll = null) where T : unmanaged, IUnmanagedDisposableComponent {
+            world.ThreadSafetyCheck();
+
+            var id = ComponentId<T>.id;
+            var stashes = world.stashes;
+            if ((uint)id < (uint)stashes.Length) {
+                var candidate = stashes[id];
+                if (candidate != null) {
+                    if (candidate is UnmanagedDisposableStash<T> typeStash) {
+                        if (typeStash.dispose == null && dispose != null) {
+                            typeStash.dispose = dispose;
+                        }
+                        if (typeStash.disposeAll == null && disposeAll != null) {
+                            typeStash.disposeAll = disposeAll;
+                        }
+                        return typeStash;
+                    }
+
+                    ThrowMismatchStash(candidate);
+                }
+            }
+
+            var stash = new UnmanagedDisposableStash<T>(world, ComponentId<T>.info, capacity, dispose, disposeAll);
+            world.AddStash(id, stash);
+            return stash;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        [PublicAPI]
+        [UnityEngine.Scripting.Preserve]
+        public static TagStash GetTagStash<T>(this World world, int capacity = -1) where T : struct, ITagComponent {
+            world.ThreadSafetyCheck();
+
+            var id = ComponentId<T>.id;
+            var stashes = world.stashes;
+            if ((uint)id < (uint)stashes.Length) {
+                var candidate = stashes[id];
+                if (candidate != null) {
+                    if (candidate is TagStash typeStash) {
+                        return typeStash;
+                    }
+
+                    ThrowMismatchStash(candidate);
+                }
+            }
+
+            return CreateTagStashSlow(world, typeof(T), ComponentId<T>.info, capacity);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void ThrowMismatchStash(IStash candidate) {
+            throw new InvalidOperationException($"Stash {candidate.Type} already exists, but with different Stash type.");
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static TagStash CreateTagStashSlow(World world, Type type, TypeInfo info, int capacity) {
+            var stash = new TagStash(world, type, info, capacity);
+            world.AddStash(info.id, stash);
+            return stash;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void AddStash(this World world, int id, IStash stash) {
+            world.EnsureStashCapacity(id);
+            world.stashes[id] = stash;
+        }
+
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal static void EnsureStashCapacity(this World world, int capacity) {
             var newSize = world.stashes.Length;
             while (capacity >= newSize) {
                 newSize <<= 1;
             }
-            
+
             if (newSize > world.stashes.Length) {
                 world.GrowStashCapacity(newSize);
             }
         }
-        
+
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal static void GrowStashCapacity(this World world, int newCapacity) {
             ArrayHelpers.Grow(ref world.stashes, newCapacity);

@@ -31,14 +31,17 @@
                 this.ResizeUpTo(newLength);
             }
             
-            foreach (var typeInfo in typeIds) {
-                this.AppendFilter(typeInfo, filter);
+            for (int i = 0, len = typeIds.Length; i < len; i++) {
+                this.AppendFilter(typeIds[i], filter);
             }
         }
 
         public void Remove(int[] typeIds, Filter filter) {
-            foreach (var typeId in typeIds) {
-                if (typeId < this.componentsToFilters.Length && this.componentsToFilters[typeId] != null) {
+            var map = this.componentsToFilters;
+            var mapLength = map.Length;
+            for (int i = 0, len = typeIds.Length; i < len; i++) {
+                var typeId = typeIds[i];
+                if (typeId < mapLength && map[typeId] != null) {
                     this.RemoveFilter(typeId, filter);
                 }
             }
@@ -46,7 +49,8 @@
 
         private int GetMaxTypeId(int[] typeIds) {
             var maxTypeId = 0;
-            foreach (var typeId in typeIds) {
+            for (int i = 0, len = typeIds.Length; i < len; i++) {
+                var typeId = typeIds[i];
                 if (typeId > maxTypeId) {
                     maxTypeId = typeId;
                 }
@@ -56,9 +60,7 @@
         
         private void ResizeUpTo(int newLength) {
             var newComponentsToFilters = new Filter[newLength][];
-            for (var i = 0; i < this.componentsToFilters.Length; i++) {
-                newComponentsToFilters[i] = this.componentsToFilters[i];
-            }
+            Array.Copy(this.componentsToFilters, 0, newComponentsToFilters, 0, this.componentsToFilters.Length);
             this.componentsToFilters = newComponentsToFilters;
         }
 

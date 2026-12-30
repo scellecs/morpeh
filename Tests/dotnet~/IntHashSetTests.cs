@@ -415,4 +415,14 @@ public class IntHashSetTests(ITestOutputHelper output) {
         }
     }
 #pragma warning restore xUnit1013
+
+    [Theory]
+    [InlineData(0, 4)]
+    [InlineData(4, 4)]
+    [InlineData(5, 16)]
+    [InlineData(16, 16)]
+    [InlineData(17, 64)]
+    public void Constructor_RoundsCapacityUpToTableSize(int requested, int expected) {
+        Assert.Equal(expected, new IntHashSet(requested).capacity);
+    }
 }

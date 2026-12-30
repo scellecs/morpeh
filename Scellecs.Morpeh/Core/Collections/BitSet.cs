@@ -17,16 +17,18 @@
         
         public BitSet(int[] setBits) {
             var max = 0;
-            for (var i = 0; i < setBits.Length; i++) {
-                if (setBits[i] > max) {
-                    max = setBits[i];
+            var length = setBits.Length;
+            for (var i = 0; i < length; i++) {
+                var bit = setBits[i];
+                if (bit > max) {
+                    max = bit;
                 }
             }
             
             this.longsCapacity = GetMinLengthForCapacity(max + 1);
             this.data = new ulong[this.longsCapacity];
             
-            for (var i = 0; i < setBits.Length; i++) {
+            for (var i = 0; i < length; i++) {
                 this.Set(setBits[i]);
             }
         }

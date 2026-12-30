@@ -43,6 +43,13 @@
         }
         
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public void AddUnchecked(int value) {
+            this.dense[this.count] = value;
+            this.sparse[value] = this.count;
+            ++this.count;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public bool Remove(int value) {
             if (!this.Contains(value)) {
                 return false;
@@ -63,10 +70,6 @@
         
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void Clear() {
-            for (var i = this.count - 1; i >= 0; i--) {
-                this.sparse[this.dense[i]] = 0;
-            }
-            
             this.count = 0;
         }
     }

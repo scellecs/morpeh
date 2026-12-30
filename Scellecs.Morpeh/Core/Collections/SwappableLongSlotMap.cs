@@ -31,9 +31,10 @@
         public bool Has(long key) {
             var rem = (int)(key & this.capacityMinusOne);
 
+            var slots = this.slots;
             int next;
             for (var i = this.buckets[rem] - 1; i >= 0; i = next) {
-                var slot = this.slots[i];
+                ref var slot = ref slots[i];
                 if (slot.key - 1 == key) {
                     return true;
                 }
@@ -115,9 +116,10 @@
         public bool TryGetIndex(long key, out int slotIndex) {
             var rem = (int)(key & this.capacityMinusOne);
 
+            var slots = this.slots;
             int next;
             for (var i = this.buckets[rem] - 1; i >= 0; i = next) {
-                var slot = this.slots[i];
+                ref var slot = ref slots[i];
                 if (slot.key - 1 == key) {
                     slotIndex = i;
                     return true;

@@ -58,6 +58,8 @@ namespace Scellecs.Morpeh.Collections {
         /// <returns>The zero-based index of the first occurrence of the element; or -1 if not found.</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static int IndexOf<T>(this FastList<T> list, T value) {
+            list.comparer ??= EqualityComparer<T>.Default;
+            
             for (int i = 0, length = list.length; i < length; i++) {
                 if (list.comparer.Equals(value, list.data[i])) {
                     return i;
@@ -272,6 +274,19 @@ namespace Scellecs.Morpeh.Collections {
             }
 
             Array.Sort(list.data, index, count, comparer ?? Comparer<T>.Default);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Span<T> AsSpan<T>(this FastList<T> list) => new Span<T>(list.data, 0, list.length);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static FastList<T>.Enumerator GetEnumerator<T>(this FastList<T> list) {
+            FastList<T>.Enumerator e;
+            e.data = list.data;
+            e.index = -1;
+            e.length = list.length;
+
+            return e;
         }
     }
 }

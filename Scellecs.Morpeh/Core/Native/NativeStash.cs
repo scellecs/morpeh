@@ -3,7 +3,7 @@ using Unity.Collections.LowLevel.Unsafe;
 using Unity.Collections;
 
 namespace Scellecs.Morpeh.Native {
-    public struct NativeStash<TNative> where TNative : unmanaged, IComponent {
+    public struct NativeStash<TNative> where TNative : unmanaged, IUnmanagedComponent {
         [NativeDisableParallelForRestriction]
         [NativeDisableUnsafePtrRestriction]
         public unsafe TNative* data;

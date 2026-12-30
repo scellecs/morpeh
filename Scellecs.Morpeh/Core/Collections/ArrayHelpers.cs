@@ -34,6 +34,23 @@ namespace Scellecs.Morpeh.Collections {
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static bool ContainsSorted(int[] array, int value) {
+            var start = 0;
+            var length = array.Length;
+            if (length == 0) {
+                return false;
+            }
+
+            while (length > 1) {
+                var half = length >> 1;
+                start = array[start + half] <= value ? start + half : start;
+                length -= half;
+            }
+
+            return array[start] == value;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static unsafe int IndexOfUnsafeInt(int* array, int length, int value) {
             var i = 0;
             for (int* current = array, len = array + length; current < len; ++current) {
